@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, BookOpen, CloudOff, EyeOff, User as UserIcon } from 'lucide-react';
+import { BarChart3, BookOpen, CloudOff, EyeOff, Info, User as UserIcon } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
 import { buildStudySnapshot } from './lib/queue';
 import { gradeCard, previewRatings } from './lib/scheduler';
@@ -13,8 +13,9 @@ import { KnownCharacters } from './components/KnownCharacters';
 import { UndoToast } from './components/UndoToast';
 import { AuthModal } from './components/AuthModal';
 import { UserAvatar } from './components/UserAvatar';
+import { About } from './components/About';
 
-type TabView = 'study' | 'dashboard' | 'known';
+type TabView = 'study' | 'dashboard' | 'known' | 'about';
 
 interface UndoState {
   cardId: string;
@@ -368,21 +369,18 @@ export function App() {
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-col gap-2.5 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-3">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTab('study')}
+              aria-label="1point5acres home"
+              className="inline-flex shrink-0 items-center rounded-xl transition hover:opacity-90"
+            >
               <img
                 src="/favicon.svg"
                 alt="1point5acres logo"
-                className="h-8 w-8 shrink-0 rounded-xl shadow-xs sm:h-9 sm:w-9"
+                className="h-8 w-8 rounded-xl shadow-xs sm:h-9 sm:w-9"
               />
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold tracking-tight text-stone-900">
-                  1point5acres
-                </h1>
-                <p className="truncate text-[11px] text-stone-500">
-                  {cards.length > 0 ? '90-day Mandarin SRS' : 'Loading corpus...'}
-                </p>
-              </div>
-            </div>
+            </button>
 
             <div className="sm:hidden">
               <button
@@ -427,17 +425,17 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <nav className="grid w-full grid-cols-3 gap-1 rounded-xl bg-stone-100 p-1 sm:flex sm:w-auto sm:items-center">
+            <nav className="grid w-full grid-cols-4 gap-1 rounded-xl bg-stone-100 p-1 sm:flex sm:w-auto sm:items-center">
               <button
                 type="button"
                 onClick={() => setTab('study')}
-                className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${
                   tab === 'study'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                <BookOpen className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
                 <span>Study</span>
                 <span className="rounded-full bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
                   {snapshot.queue.length}
@@ -447,13 +445,13 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setTab('dashboard')}
-                className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${
                   tab === 'dashboard'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                <BarChart3 className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
                 <span className="sm:hidden">Stats</span>
                 <span className="hidden sm:inline">Dashboard</span>
               </button>
@@ -461,17 +459,30 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setTab('known')}
-                className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${
                   tab === 'known'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                <EyeOff className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
                 <span>Known</span>
                 <span className="rounded-full bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
                   {snapshot.knownCount}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('about')}
+                className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${
+                  tab === 'about'
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <Info className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
+                <span>About</span>
               </button>
             </nav>
 
@@ -581,6 +592,10 @@ export function App() {
                 progressList={progressList}
                 onRestore={(cardId) => void handleRestoreKnown(cardId)}
               />
+            )}
+
+            {tab === 'about' && (
+              <About onStartStudying={() => setTab('study')} />
             )}
           </>
         )}
