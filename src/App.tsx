@@ -227,7 +227,7 @@ export function App() {
     [activeItem, runCloudSync, user]
   );
 
-  const handleMarkKnown = useCallback(
+  const persistKnownCard = useCallback(
     async (card: CharacterCard) => {
       const existing = await db.card_progress.get(card.id);
       const now = Date.now();
@@ -257,9 +257,17 @@ export function App() {
         await db.card_progress.put(updated);
         await enqueueSyncOp('card_progress', card.id, 'upsert');
       });
-      setRevealed(false);
       setNowMs(now);
       void runCloudSync(user);
+      return existing;
+    },
+    [runCloudSync, user]
+  );
+
+  const handleMarkKnown = useCallback(
+    async (card: CharacterCard) => {
+      const existing = await persistKnownCard(card);
+      setRevealed(false);
 
       if (undoTimerRef.current !== null) {
         window.clearTimeout(undoTimerRef.current);
@@ -274,7 +282,14 @@ export function App() {
         undoTimerRef.current = null;
       }, 6000);
     },
-    [runCloudSync, user]
+    [persistKnownCard]
+  );
+
+  const handleMarkKnownQuiet = useCallback(
+    async (card: CharacterCard) => {
+      await persistKnownCard(card);
+    },
+    [persistKnownCard]
   );
 
   const handleUndoKnown = useCallback(async () => {
@@ -590,7 +605,9 @@ export function App() {
               <KnownCharacters
                 cards={cards}
                 progressList={progressList}
-                onRestore={(cardId) => void handleRestoreKnown(cardId)}
+                shortcutsDisabled={authModalOpen}
+                onMarkKnown={handleMarkKnownQuiet}
+                onRestore={handleRestoreKnown}
               />
             )}
 

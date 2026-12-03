@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, EyeOff, RotateCcw, Sparkles } from 'lucide
 import type { CharacterCard } from '../types';
 import type { QueueItem } from '../lib/queue';
 import type { RatingPreview } from '../lib/scheduler';
+import { HighlightedWord } from './HighlightedWord';
 
 interface StudyCardProps {
   item: QueueItem | null;
@@ -16,24 +17,6 @@ interface StudyCardProps {
   onGrade: (rating: 1 | 2) => void;
   onMarkKnown: (card: CharacterCard) => void;
   onOpenDashboard: () => void;
-}
-
-function renderHighlightedWord(hanzi: string, targetChar: string) {
-  return Array.from(hanzi).map((ch, idx) => {
-    const isTarget = ch === targetChar;
-    return (
-      <span
-        key={`${ch}-${idx}`}
-        className={
-          isTarget
-            ? 'inline-flex items-center justify-center rounded-2xl border-2 border-amber-500 bg-amber-50 px-3 py-1 text-stone-950 shadow-xs'
-            : 'inline-flex items-center justify-center px-1 text-stone-600'
-        }
-      >
-        {ch}
-      </span>
-    );
-  });
 }
 
 export function StudyCard({
@@ -170,7 +153,11 @@ export function StudyCard({
             className="font-hanzi flex items-center justify-center gap-1 text-5xl font-bold tracking-tight sm:text-7xl"
             aria-label={card.primary_word.hanzi}
           >
-            {renderHighlightedWord(card.primary_word.hanzi, card.char)}
+            <HighlightedWord
+              hanzi={card.primary_word.hanzi}
+              targetChar={card.char}
+              size="lg"
+            />
           </div>
 
           {!revealed ? (
