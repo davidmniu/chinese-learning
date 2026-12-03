@@ -126,7 +126,7 @@ export function StudyCard({
 
   return (
     <div className="mx-auto max-w-xl">
-      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+      <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-8">
         {/* Card Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -156,7 +156,8 @@ export function StudyCard({
             className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 hover:text-stone-900"
           >
             <EyeOff className="h-3.5 w-3.5" />
-            <span>Remove from repetition set</span>
+            <span className="sm:hidden">Mark known</span>
+            <span className="hidden sm:inline">Remove from repetition set</span>
             <kbd className="hidden rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 sm:inline">
               X
             </kbd>
@@ -164,21 +165,21 @@ export function StudyCard({
         </div>
 
         {/* Main Compound Canvas */}
-        <div className="mt-8 flex min-h-[152px] flex-col items-center justify-center text-center">
+        <div className="mt-5 flex min-h-[112px] flex-col items-center justify-center text-center sm:mt-8 sm:min-h-[152px]">
           <div
-            className="font-hanzi flex items-center justify-center gap-1 text-6xl font-bold tracking-tight sm:text-7xl"
+            className="font-hanzi flex items-center justify-center gap-1 text-5xl font-bold tracking-tight sm:text-7xl"
             aria-label={card.primary_word.hanzi}
           >
             {renderHighlightedWord(card.primary_word.hanzi, card.char)}
           </div>
 
           {!revealed ? (
-            <p className="mt-6 text-sm font-medium text-stone-500">
+            <p className="mt-4 text-sm font-medium text-stone-500 sm:mt-6">
               Say the word out loud
             </p>
           ) : (
-            <div className="mt-4 space-y-1">
-              <p className="text-2xl font-semibold tracking-wide text-stone-900">
+            <div className="mt-3 space-y-0.5 sm:mt-4 sm:space-y-1">
+              <p className="text-xl font-semibold tracking-wide text-stone-900 sm:text-2xl">
                 {card.primary_word.pinyin}
               </p>
               <p className="text-sm text-stone-500">
@@ -190,25 +191,25 @@ export function StudyCard({
 
         {/* Front Action vs Back Details + Grading */}
         {!revealed ? (
-          <div className="mt-8">
+          <div className="mt-6 sm:mt-8">
             <button
               type="button"
               onClick={onReveal}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-6 py-4 text-base font-medium text-white transition hover:bg-stone-800 active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-6 py-3.5 text-base font-medium text-white transition hover:bg-stone-800 active:scale-[0.99] sm:py-4"
             >
               <span>Reveal Word</span>
-              <kbd className="rounded-md bg-stone-700 px-2 py-0.5 text-xs font-semibold text-stone-200">
+              <kbd className="hidden rounded-md bg-stone-700 px-2 py-0.5 text-xs font-semibold text-stone-200 sm:inline">
                 Space
               </kbd>
             </button>
           </div>
         ) : (
-          <div className="mt-6 space-y-5 border-t border-stone-100 pt-5">
+          <div className="mt-4 space-y-3.5 border-t border-stone-100 pt-4 sm:mt-6 sm:space-y-5 sm:pt-5">
             {/* Secondary Compounds & Components */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-xs text-stone-600">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600 sm:gap-3 sm:px-4 sm:py-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 {card.secondary_words.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span className="font-medium text-stone-500">Also in:</span>
                     {card.secondary_words.map((w) => (
                       <span
@@ -240,23 +241,23 @@ export function StudyCard({
 
             {/* Lookalike / Confusables Module */}
             {card.confusables.length > 0 && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 sm:p-4">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-800">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   <span>Lookalike Warning</span>
                 </div>
-                <div className="mt-2.5 space-y-2">
+                <div className="mt-2 space-y-1.5 sm:mt-2.5 sm:space-y-2">
                   {card.confusables.map((conf) => (
                     <div
                       key={conf.char}
-                      className="flex flex-col gap-1 rounded-xl bg-white/80 px-3 py-2 text-sm ring-1 ring-amber-200/70 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-0.5 rounded-xl bg-white/80 px-2.5 py-1.5 text-sm ring-1 ring-amber-200/70 sm:flex-row sm:items-center sm:justify-between sm:gap-1 sm:px-3 sm:py-2"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="font-hanzi text-lg font-bold text-stone-900">
+                        <span className="font-hanzi text-base font-bold text-stone-900 sm:text-lg">
                           {card.char}
                         </span>
                         <span className="text-xs text-stone-400">vs</span>
-                        <span className="font-hanzi text-lg font-bold text-amber-700">
+                        <span className="font-hanzi text-base font-bold text-amber-700 sm:text-lg">
                           {conf.char}
                         </span>
                         <span className="text-xs text-stone-600">
@@ -275,14 +276,14 @@ export function StudyCard({
               <button
                 type="button"
                 onClick={() => onGrade(1)}
-                className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-rose-900 transition hover:bg-rose-100 active:scale-[0.99]"
+                className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-900 transition hover:bg-rose-100 active:scale-[0.99] sm:py-3.5"
               >
                 <span className="text-xs font-semibold text-rose-600">
                   {preview?.againLabel ?? '1m'}
                 </span>
                 <span className="mt-0.5 flex items-center gap-2 text-base font-semibold">
                   <span>Again</span>
-                  <kbd className="rounded bg-rose-200/70 px-1.5 py-0.5 text-xs font-semibold text-rose-800">
+                  <kbd className="hidden rounded bg-rose-200/70 px-1.5 py-0.5 text-xs font-semibold text-rose-800 sm:inline">
                     1
                   </kbd>
                 </span>
@@ -291,14 +292,14 @@ export function StudyCard({
               <button
                 type="button"
                 onClick={() => onGrade(2)}
-                className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-emerald-950 transition hover:bg-emerald-100 active:scale-[0.99]"
+                className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-950 transition hover:bg-emerald-100 active:scale-[0.99] sm:py-3.5"
               >
                 <span className="text-xs font-semibold text-emerald-700">
                   {preview?.goodLabel ?? '10m'}
                 </span>
                 <span className="mt-0.5 flex items-center gap-2 text-base font-semibold">
                   <span>Good</span>
-                  <kbd className="rounded bg-emerald-200/70 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
+                  <kbd className="hidden rounded bg-emerald-200/70 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 sm:inline">
                     2
                   </kbd>
                 </span>
@@ -308,8 +309,8 @@ export function StudyCard({
         )}
       </div>
 
-      {/* Shortcut Footer Hint */}
-      <p className="mt-4 text-center text-xs text-stone-400">
+      {/* Shortcut Footer Hint (Desktop only) */}
+      <p className="mt-4 hidden text-center text-xs text-stone-400 sm:block">
         Shortcuts: <span className="font-medium text-stone-500">Space</span> reveal ·{' '}
         <span className="font-medium text-stone-500">1 / ←</span> Again ·{' '}
         <span className="font-medium text-stone-500">2 / → / Enter</span> Good ·{' '}

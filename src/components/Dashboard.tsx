@@ -130,22 +130,28 @@ export function Dashboard({
           />
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-4 border-t border-stone-100 pt-4 text-xs">
-          <div>
-            <span className="text-stone-500">Matured (S &gt; 21d)</span>
-            <p className="mt-0.5 text-base font-semibold text-stone-900">
+        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-stone-100 pt-4 text-xs sm:gap-4">
+          <div className="flex flex-col justify-between">
+            <span className="text-stone-500">
+              <span className="sm:hidden">Matured</span>
+              <span className="hidden sm:inline">Matured (S &gt; 21d)</span>
+            </span>
+            <p className="mt-1 text-base font-semibold text-stone-900">
               {snapshot.maturedCount}
             </p>
           </div>
-          <div>
+          <div className="flex flex-col justify-between">
             <span className="text-stone-500">Marked Known</span>
-            <p className="mt-0.5 text-base font-semibold text-stone-900">
+            <p className="mt-1 text-base font-semibold text-stone-900">
               {snapshot.knownCount}
             </p>
           </div>
-          <div>
-            <span className="text-stone-500">Active Learning</span>
-            <p className="mt-0.5 text-base font-semibold text-stone-900">
+          <div className="flex flex-col justify-between">
+            <span className="text-stone-500">
+              <span className="sm:hidden">Learning</span>
+              <span className="hidden sm:inline">Active Learning</span>
+            </span>
+            <p className="mt-1 text-base font-semibold text-stone-900">
               {snapshot.learningCount}
             </p>
           </div>

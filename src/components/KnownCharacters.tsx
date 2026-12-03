@@ -41,7 +41,7 @@ export function KnownCharacters({
   }, [knownRows, query]);
 
   return (
-    <div className="mx-auto max-w-4xl rounded-3xl border border-stone-200 bg-white p-6 shadow-xs">
+    <div className="mx-auto max-w-4xl rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:rounded-3xl sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold text-stone-900">
@@ -65,57 +65,97 @@ export function KnownCharacters({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-dashed border-stone-200 py-12 text-center text-sm text-stone-500">
+        <div className="mt-6 rounded-2xl border border-dashed border-stone-200 py-12 text-center text-sm text-stone-500">
           {knownRows.length === 0
-            ? 'No characters marked as known yet. Press X while studying to skip characters you already recognize.'
+            ? 'No characters marked as known yet. Tap Mark known while studying to skip characters you already recognize.'
             : 'No known characters match your filter.'}
         </div>
       ) : (
-        <div className="mt-6 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-stone-200 text-xs font-medium text-stone-500">
-                <th className="pb-3 pr-4">Char</th>
-                <th className="pb-3 pr-4">Primary Compound</th>
-                <th className="pb-3 pr-4">Pinyin</th>
-                <th className="pb-3 pr-4">Gloss</th>
-                <th className="pb-3 pr-4">Rank</th>
-                <th className="pb-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {filtered.map(({ card }) => (
-                <tr key={card.id} className="hover:bg-stone-50/60">
-                  <td className="font-hanzi py-3 pr-4 text-xl font-bold text-stone-900">
+        <>
+          {/* Mobile Card List */}
+          <div className="mt-4 divide-y divide-stone-100 sm:hidden">
+            {filtered.map(({ card }) => (
+              <div
+                key={card.id}
+                className="flex items-center justify-between gap-3 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="font-hanzi flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-xl font-bold text-stone-900">
                     {card.char}
-                  </td>
-                  <td className="font-hanzi py-3 pr-4 text-stone-800">
-                    {card.primary_word.hanzi}
-                  </td>
-                  <td className="py-3 pr-4 text-stone-600">
-                    {card.primary_word.pinyin}
-                  </td>
-                  <td className="py-3 pr-4 text-stone-500">
-                    {card.primary_word.english_gloss}
-                  </td>
-                  <td className="py-3 pr-4 text-xs text-stone-400">
-                    #{card.frequency_rank}
-                  </td>
-                  <td className="py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onRestore(card.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-100"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Restore
-                    </button>
-                  </td>
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="font-hanzi font-medium text-stone-900">
+                        {card.primary_word.hanzi}
+                      </span>
+                      <span className="text-stone-600">{card.primary_word.pinyin}</span>
+                      <span className="text-xs text-stone-400">#{card.frequency_rank}</span>
+                    </div>
+                    <p className="truncate text-xs text-stone-500">
+                      {card.primary_word.english_gloss}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onRestore(card.id)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restore</span>
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="mt-6 hidden overflow-x-auto sm:block">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-stone-200 text-xs font-medium text-stone-500">
+                  <th className="pb-3 pr-4">Char</th>
+                  <th className="pb-3 pr-4">Primary Compound</th>
+                  <th className="pb-3 pr-4">Pinyin</th>
+                  <th className="pb-3 pr-4">Gloss</th>
+                  <th className="pb-3 pr-4">Rank</th>
+                  <th className="pb-3 text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {filtered.map(({ card }) => (
+                  <tr key={card.id} className="hover:bg-stone-50/60">
+                    <td className="font-hanzi py-3 pr-4 text-xl font-bold text-stone-900">
+                      {card.char}
+                    </td>
+                    <td className="font-hanzi py-3 pr-4 text-stone-800">
+                      {card.primary_word.hanzi}
+                    </td>
+                    <td className="py-3 pr-4 text-stone-600">
+                      {card.primary_word.pinyin}
+                    </td>
+                    <td className="py-3 pr-4 text-stone-500">
+                      {card.primary_word.english_gloss}
+                    </td>
+                    <td className="py-3 pr-4 text-xs text-stone-400">
+                      #{card.frequency_rank}
+                    </td>
+                    <td className="py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onRestore(card.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:bg-stone-100"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Restore
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   );
