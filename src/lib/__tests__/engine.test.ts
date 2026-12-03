@@ -5,6 +5,7 @@ import { HeritageMandarinDB, enqueueSyncOp, ensureDefaultSettings, getStartOfLoc
 import { buildStudySnapshot, computeBacklogThrottle } from '../queue';
 import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
 import { mergeProgressRecords, mergeReviewLogs } from '../sync';
+import { getPracticePrompt } from '../prompts';
 import { getUserProfile, type AuthUser } from '../supabase';
 import type { CardProgress, CharacterCard, ReviewLog, UserSettings } from '../../types';
 
@@ -19,11 +20,49 @@ describe('seed dataset integrity', () => {
     expect(chars.size).toBe(1500);
 
     for (const card of CHARACTER_CARDS) {
+      expect(card.char_gloss.length).toBeGreaterThan(0);
+      expect(card.word_bank.length).toBeGreaterThanOrEqual(1);
       expect(card.primary_word.hanzi).toHaveLength(2);
       expect(card.primary_word.hanzi).toContain(card.char);
       expect(card.primary_word.pinyin.length).toBeGreaterThan(0);
       expect(card.primary_word.english_gloss.length).toBeGreaterThan(0);
     }
+  });
+
+  it('cycles solo character on first exposure and every 3rd review, with word bank in between', () => {
+    const xiaCard = CHARACTER_CARDS.find((c) => c.char === '下')!;
+    expect(xiaCard.word_bank.length).toBe(6);
+
+    // reps = 0 -> solo
+    const p0 = getPracticePrompt(xiaCard, 0);
+    expect(p0.mode).toBe('solo');
+    expect(p0.hanzi).toBe('下');
+    expect(p0.gloss).toBe(xiaCard.char_gloss);
+    expect(p0.relatedWords).toHaveLength(6);
+
+    // reps = 1, 2 -> word_bank[0], word_bank[1]
+    const p1 = getPracticePrompt(xiaCard, 1);
+    expect(p1.mode).toBe('compound');
+    expect(p1.hanzi).toBe(xiaCard.word_bank[0].hanzi);
+
+    const p2 = getPracticePrompt(xiaCard, 2);
+    expect(p2.mode).toBe('compound');
+    expect(p2.hanzi).toBe(xiaCard.word_bank[1].hanzi);
+
+    // reps = 3 -> solo again
+    const p3 = getPracticePrompt(xiaCard, 3);
+    expect(p3.mode).toBe('solo');
+    expect(p3.hanzi).toBe('下');
+
+    // reps = 4, 5 -> word_bank[2], word_bank[3]
+    expect(getPracticePrompt(xiaCard, 4).hanzi).toBe(xiaCard.word_bank[2].hanzi);
+    expect(getPracticePrompt(xiaCard, 5).hanzi).toBe(xiaCard.word_bank[3].hanzi);
+
+    // reps = 6 -> solo again
+    expect(getPracticePrompt(xiaCard, 6).mode).toBe('solo');
+
+    // reps = 7 -> word_bank[4]
+    expect(getPracticePrompt(xiaCard, 7).hanzi).toBe(xiaCard.word_bank[4].hanzi);
   });
 });
 

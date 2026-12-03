@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, EyeOff, RotateCcw, Sparkles } from 'lucide
 import type { CharacterCard } from '../types';
 import type { QueueItem } from '../lib/queue';
 import type { RatingPreview } from '../lib/scheduler';
+import { getPracticePrompt } from '../lib/prompts';
 import { HighlightedWord } from './HighlightedWord';
 
 interface StudyCardProps {
@@ -106,13 +107,14 @@ export function StudyCard({
   }
 
   const { card, isNew } = item;
+  const prompt = getPracticePrompt(card, item.progress?.reps ?? 0);
 
   return (
     <div className="mx-auto max-w-xl">
       <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-8">
         {/* Card Header */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={
                 isNew
@@ -129,6 +131,10 @@ export function StudyCard({
                   <RotateCcw className="h-3 w-3" /> Review · #{card.frequency_rank}
                 </>
               )}
+            </span>
+
+            <span className="inline-flex items-center rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-600">
+              {prompt.badgeLabel}
             </span>
           </div>
 
@@ -147,14 +153,14 @@ export function StudyCard({
           </button>
         </div>
 
-        {/* Main Compound Canvas */}
+        {/* Main Character / Compound Canvas */}
         <div className="mt-5 flex min-h-[112px] flex-col items-center justify-center text-center sm:mt-8 sm:min-h-[152px]">
           <div
             className="font-hanzi flex items-center justify-center gap-1 text-5xl font-bold tracking-tight sm:text-7xl"
-            aria-label={card.primary_word.hanzi}
+            aria-label={prompt.hanzi}
           >
             <HighlightedWord
-              hanzi={card.primary_word.hanzi}
+              hanzi={prompt.hanzi}
               targetChar={card.char}
               size="lg"
             />
@@ -162,16 +168,28 @@ export function StudyCard({
 
           {!revealed ? (
             <p className="mt-4 text-sm font-medium text-stone-500 sm:mt-6">
-              Say the word out loud
+              {prompt.mode === 'solo'
+                ? 'Say the character out loud'
+                : 'Say the word out loud'}
             </p>
           ) : (
             <div className="mt-3 space-y-0.5 sm:mt-4 sm:space-y-1">
               <p className="text-xl font-semibold tracking-wide text-stone-900 sm:text-2xl">
-                {card.primary_word.pinyin}
+                {prompt.pinyin}
               </p>
               <p className="text-sm text-stone-500">
-                ({card.primary_word.english_gloss})
+                ({prompt.gloss})
               </p>
+              {prompt.mode === 'compound' && (
+                <p className="pt-1 text-xs text-stone-600">
+                  <span className="font-hanzi font-semibold text-stone-800">
+                    {card.char}
+                  </span>{' '}
+                  <span className="text-stone-500">
+                    ({card.pinyin[0]}): {card.char_gloss}
+                  </span>
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -184,7 +202,7 @@ export function StudyCard({
               onClick={onReveal}
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-6 py-3.5 text-base font-medium text-white transition hover:bg-stone-800 active:scale-[0.99] sm:py-4"
             >
-              <span>Reveal Word</span>
+              <span>{prompt.mode === 'solo' ? 'Reveal Character' : 'Reveal Word'}</span>
               <kbd className="hidden rounded-md bg-stone-700 px-2 py-0.5 text-xs font-semibold text-stone-200 sm:inline">
                 Space
               </kbd>
@@ -192,13 +210,15 @@ export function StudyCard({
           </div>
         ) : (
           <div className="mt-4 space-y-3.5 border-t border-stone-100 pt-4 sm:mt-6 sm:space-y-5 sm:pt-5">
-            {/* Secondary Compounds & Components */}
+            {/* Word Bank & Components */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600 sm:gap-3 sm:px-4 sm:py-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {card.secondary_words.length > 0 && (
+                {prompt.relatedWords.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="font-medium text-stone-500">Also in:</span>
-                    {card.secondary_words.map((w) => (
+                    <span className="font-medium text-stone-500">
+                      {prompt.mode === 'solo' ? 'Used in words:' : 'Also in:'}
+                    </span>
+                    {prompt.relatedWords.slice(0, 4).map((w) => (
                       <span
                         key={w.hanzi}
                         className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 ring-1 ring-stone-200"

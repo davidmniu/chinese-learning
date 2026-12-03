@@ -41,9 +41,8 @@ export function KnownCharacters({
     return knownRows.filter(({ card }) => {
       return (
         card.char.includes(q) ||
-        card.primary_word.hanzi.includes(q) ||
-        card.primary_word.pinyin.toLowerCase().includes(q) ||
-        card.primary_word.english_gloss.toLowerCase().includes(q)
+        card.pinyin.some((p) => p.toLowerCase().includes(q)) ||
+        card.char_gloss.toLowerCase().includes(q)
       );
     });
   }, [knownRows, query]);
@@ -111,7 +110,7 @@ export function KnownCharacters({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter hanzi, pinyin, gloss..."
+                placeholder="Filter character, pinyin, meaning..."
                 className="w-full rounded-xl border border-stone-200 bg-stone-50 py-2 pr-3 pl-9 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-400 focus:bg-white focus:outline-none"
               />
             </div>
@@ -138,14 +137,13 @@ export function KnownCharacters({
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-sm">
-                          <span className="font-hanzi font-medium text-stone-900">
-                            {card.primary_word.hanzi}
+                          <span className="font-medium text-stone-800">
+                            {card.pinyin.slice(0, 3).join(' · ')}
                           </span>
-                          <span className="text-stone-600">{card.primary_word.pinyin}</span>
                           <span className="text-xs text-stone-400">#{card.frequency_rank}</span>
                         </div>
                         <p className="truncate text-xs text-stone-500">
-                          {card.primary_word.english_gloss}
+                          {card.char_gloss}
                         </p>
                       </div>
                     </div>
@@ -168,9 +166,8 @@ export function KnownCharacters({
                   <thead>
                     <tr className="border-b border-stone-200 text-xs font-medium text-stone-500">
                       <th className="pb-3 pr-4">Char</th>
-                      <th className="pb-3 pr-4">Primary Compound</th>
                       <th className="pb-3 pr-4">Pinyin</th>
-                      <th className="pb-3 pr-4">Gloss</th>
+                      <th className="pb-3 pr-4">Meaning</th>
                       <th className="pb-3 pr-4">Rank</th>
                       <th className="pb-3 text-right">Action</th>
                     </tr>
@@ -181,14 +178,11 @@ export function KnownCharacters({
                         <td className="font-hanzi py-3 pr-4 text-xl font-bold text-stone-900">
                           {card.char}
                         </td>
-                        <td className="font-hanzi py-3 pr-4 text-stone-800">
-                          {card.primary_word.hanzi}
-                        </td>
-                        <td className="py-3 pr-4 text-stone-600">
-                          {card.primary_word.pinyin}
+                        <td className="py-3 pr-4 text-stone-700">
+                          {card.pinyin.slice(0, 3).join(' · ')}
                         </td>
                         <td className="py-3 pr-4 text-stone-500">
-                          {card.primary_word.english_gloss}
+                          {card.char_gloss}
                         </td>
                         <td className="py-3 pr-4 text-xs text-stone-400">
                           #{card.frequency_rank}

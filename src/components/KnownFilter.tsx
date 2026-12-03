@@ -332,19 +332,23 @@ export function KnownFilter({
                 >
                   <div className="font-hanzi flex items-center justify-center gap-1 text-5xl font-bold tracking-tight sm:text-6xl">
                     <HighlightedWord
-                      hanzi={currentCard.primary_word.hanzi}
+                      hanzi={currentCard.char}
                       targetChar={currentCard.char}
                       size="lg"
                     />
                   </div>
 
                   {peeking ? (
-                    <div className="mt-3 space-y-0.5">
+                    <div className="mt-3 space-y-1">
                       <p className="text-base font-semibold text-stone-900">
-                        {currentCard.primary_word.pinyin}
+                        {currentCard.pinyin[0]}
                       </p>
-                      <p className="text-xs text-stone-500">
-                        ({currentCard.primary_word.english_gloss})
+                      <p className="text-xs text-stone-600">
+                        {currentCard.char_gloss}
+                      </p>
+                      <p className="text-xs text-stone-400">
+                        e.g. <span className="font-hanzi text-stone-600">{currentCard.primary_word.hanzi}</span>{' '}
+                        {currentCard.primary_word.pinyin} · {currentCard.primary_word.english_gloss}
                       </p>
                     </div>
                   ) : (
@@ -442,9 +446,9 @@ export function KnownFilter({
                           <Check className="h-2.5 w-2.5" />
                         </span>
                       )}
-                      <div className="font-hanzi flex items-center justify-center text-lg font-bold">
+                      <div className="font-hanzi flex items-center justify-center text-2xl font-bold">
                         <HighlightedWord
-                          hanzi={card.primary_word.hanzi}
+                          hanzi={card.char}
                           targetChar={card.char}
                           size="sm"
                         />

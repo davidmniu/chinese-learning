@@ -17,8 +17,10 @@ export interface CharacterCard {
   char: string;
   frequency_rank: number;
   pinyin: string[];
+  char_gloss: string;
   primary_word: WordEntry;
   secondary_words: WordEntry[];
+  word_bank: WordEntry[];
   confusables: ConfusableEntry[];
   components: {
     radical: string;

@@ -278,10 +278,11 @@ def load_makemeahanzi() -> dict[str, dict]:
     return data
 
 
-def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool]]], dict[str, list[str]]]:
-    """Return (2-char simplified words -> [(pinyin, gloss, is_clean)], 1-char pinyin lists)."""
+def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool]]], dict[str, list[str]], dict[str, str]]:
+    """Return (2-char simplified words, 1-char pinyin lists, 1-char gloss fallback)."""
     words_2char: dict[str, list[tuple[str, str, bool]]] = {}
     char_pinyins: dict[str, list[str]] = {}
+    char_gloss_fallback: dict[str, str] = {}
     line_re = re.compile(r"^(\S+)\s+(\S+)\s+\[([^\]]+)\]\s+/(.+)/$")
 
     with gzip.open(RAW_DIR / "cedict.txt.gz", "rt", encoding="utf-8") as f:
@@ -302,12 +303,14 @@ def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool]]], dict[str, lis
                     lst = char_pinyins.setdefault(simp, [])
                     if diacritic_py not in lst:
                         lst.append(diacritic_py)
+                    if simp not in char_gloss_fallback and is_clean_cedict_entry(raw_py, defs):
+                        char_gloss_fallback[simp] = clean_gloss(defs)
             elif len(simp) == 2 and all("\u4e00" <= c <= "\u9fff" for c in simp):
                 clean_flag = is_clean_cedict_entry(raw_py, defs)
                 gloss = clean_gloss(defs)
                 words_2char.setdefault(simp, []).append((diacritic_py, gloss, clean_flag))
 
-    return words_2char, char_pinyins
+    return words_2char, char_pinyins, char_gloss_fallback
 
 
 def load_subtlex_wf() -> dict[str, tuple[int, int]]:
@@ -358,7 +361,7 @@ def load_subtlex_chars() -> list[str]:
 
 def main() -> None:
     mmh = load_makemeahanzi()
-    cedict_2char, char_pinyins = load_cedict()
+    cedict_2char, char_pinyins, char_gloss_fallback = load_cedict()
     wf = load_subtlex_wf()
     subtlex_chars = load_subtlex_chars()
 
@@ -393,9 +396,10 @@ def main() -> None:
 
     selected_set = set(selected)
 
-    # Precompute primary word per selected character (needed for confusable examples)
+    # Precompute word bank per selected character (up to 6 compounds)
     primary_by_char: dict[str, tuple[str, str, str]] = {}
     secondary_by_char: dict[str, list[tuple[str, str, str]]] = {}
+    word_bank_by_char: dict[str, list[tuple[str, str, str]]] = {}
 
     for ch in selected:
         curated = CURATED_WORDS.get(ch, [])
@@ -411,11 +415,12 @@ def main() -> None:
             if hanzi not in seen_hanzi:
                 seen_hanzi.add(hanzi)
                 merged.append((hanzi, py, gloss))
-            if len(merged) >= 3:
+            if len(merged) >= 6:
                 break
 
         primary_by_char[ch] = merged[0]
         secondary_by_char[ch] = merged[1:3]
+        word_bank_by_char[ch] = merged
 
     # Build confusable links: curated groups + shared Make Me a Hanzi phonetic components
     curated_conf_map: dict[str, list[tuple[str, str]]] = {}
@@ -458,6 +463,15 @@ def main() -> None:
             {"hanzi": h, "pinyin": py, "english_gloss": g}
             for h, py, g in secondary_by_char[ch]
         ]
+        word_bank = [
+            {"hanzi": h, "pinyin": py, "english_gloss": g}
+            for h, py, g in word_bank_by_char[ch]
+        ]
+        raw_def = (info.get("definition") or "").strip()
+        if raw_def:
+            c_gloss = raw_def if len(raw_def) <= 72 else raw_def.split(";")[0].strip()
+        else:
+            c_gloss = char_gloss_fallback.get(ch) or p_gloss
 
         # Build up to 2 confusables (curated first, then shared phonetic)
         conf_entries = []
@@ -500,12 +514,14 @@ def main() -> None:
             "char": ch,
             "frequency_rank": idx,
             "pinyin": py_list[:4],
+            "char_gloss": c_gloss,
             "primary_word": {
                 "hanzi": p_hanzi,
                 "pinyin": p_py,
                 "english_gloss": p_gloss,
             },
             "secondary_words": sec_words,
+            "word_bank": word_bank,
             "confusables": conf_entries,
             "components": {
                 "radical": radical,
