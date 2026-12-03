@@ -1,0 +1,564 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { BarChart3, BookOpen, CloudOff, EyeOff, User as UserIcon } from 'lucide-react';
+import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
+import { buildStudySnapshot } from './lib/queue';
+import { gradeCard, previewRatings } from './lib/scheduler';
+import { getUserProfile, isSupabaseConfigured, supabase, type AuthUser } from './lib/supabase';
+import { flushSyncOutbox, hydrateAndSyncWithCloud, type SyncStatus } from './lib/sync';
+import type { CardProgress, CharacterCard, UserSettings } from './types';
+import { StudyCard } from './components/StudyCard';
+import { Dashboard } from './components/Dashboard';
+import { KnownCharacters } from './components/KnownCharacters';
+import { UndoToast } from './components/UndoToast';
+import { AuthModal } from './components/AuthModal';
+import { UserAvatar } from './components/UserAvatar';
+
+type TabView = 'study' | 'dashboard' | 'known';
+
+interface UndoState {
+  cardId: string;
+  char: string;
+  previousProgress: CardProgress | undefined;
+}
+
+export function App() {
+  const [cards, setCards] = useState<CharacterCard[]>([]);
+  const [corpusLoading, setCorpusLoading] = useState(true);
+  const [corpusError, setCorpusError] = useState<string | null>(null);
+  const [tab, setTab] = useState<TabView>('study');
+  const [revealed, setRevealed] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [undoState, setUndoState] = useState<UndoState | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    isSupabaseConfigured() ? 'idle' : 'local-only'
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const syncingRef = useRef(false);
+  const userRef = useRef<AuthUser | null>(null);
+  const hydratedUserIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/data/characters.json')
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`Failed to load character corpus (${res.status})`);
+        }
+        return res.json() as Promise<CharacterCard[]>;
+      })
+      .then((data) => {
+        if (!cancelled) {
+          setCards(data);
+          setCorpusLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setCorpusError(err instanceof Error ? err.message : 'Failed to load corpus');
+          setCorpusLoading(false);
+        }
+      });
+
+    void ensureDefaultSettings();
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const progressList = useLiveQuery(() => db.card_progress.toArray(), []) ?? [];
+  const reviewLogs = useLiveQuery(() => db.review_logs.toArray(), []) ?? [];
+  const settingsRecord = useLiveQuery(() => db.settings.get('default'), []);
+  const pendingOutboxCount = useLiveQuery(() => db.sync_outbox.count(), []) ?? 0;
+
+  const runCloudSync = useCallback(
+    async (targetUser: AuthUser | null, fullHydrate = false) => {
+      if (!supabase || !targetUser) return;
+      if (!navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      if (syncingRef.current) return;
+      syncingRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        if (fullHydrate) {
+          await hydrateAndSyncWithCloud(targetUser.id);
+        } else {
+          await flushSyncOutbox(targetUser.id);
+        }
+        setSyncStatus('synced');
+        setLastSyncedAt(Date.now());
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
+      } finally {
+        syncingRef.current = false;
+      }
+    },
+    []
+  );
+
+  // Supabase Auth session listener & initial cloud hydration
+  useEffect(() => {
+    if (!supabase) return;
+    let mounted = true;
+
+    const applySessionUser = (nextUser: AuthUser | null) => {
+      if (!mounted) return;
+      userRef.current = nextUser;
+      setUser((prev) => {
+        if (prev?.id === nextUser?.id && prev?.updated_at === nextUser?.updated_at) {
+          return prev;
+        }
+        return nextUser;
+      });
+
+      if (nextUser) {
+        if (hydratedUserIdRef.current !== nextUser.id) {
+          hydratedUserIdRef.current = nextUser.id;
+          void runCloudSync(nextUser, true);
+        }
+      } else {
+        hydratedUserIdRef.current = null;
+        setSyncStatus('idle');
+        setLastSyncedAt(null);
+      }
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      applySessionUser(data.session?.user ?? null);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      applySessionUser(session?.user ?? null);
+    });
+
+    const handleOnline = () => {
+      if (userRef.current) {
+        void runCloudSync(userRef.current, true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [runCloudSync]);
+
+  const settings: UserSettings = settingsRecord ?? {
+    id: 'default',
+    daily_new_cap: 15,
+    throttle_paused: false,
+    start_date_timestamp: nowMs,
+  };
+
+  const snapshot = useMemo(
+    () => buildStudySnapshot(cards, progressList, reviewLogs, settings, nowMs),
+    [cards, progressList, reviewLogs, settings, nowMs]
+  );
+
+  // Persist throttle hysteresis flag when it transitions
+  useEffect(() => {
+    if (settingsRecord && settingsRecord.throttle_paused !== snapshot.throttlePaused) {
+      void db.transaction('rw', db.settings, db.sync_outbox, async () => {
+        await db.settings.update('default', { throttle_paused: snapshot.throttlePaused });
+        await enqueueSyncOp('user_settings', 'default', 'upsert');
+      });
+    }
+  }, [settingsRecord, snapshot.throttlePaused]);
+
+  const activeItem = snapshot.activeItem;
+
+  const ratingPreview = useMemo(() => {
+    if (!activeItem || !revealed) return null;
+    return previewRatings(activeItem.card.id, activeItem.progress, new Date(nowMs));
+  }, [activeItem, revealed, nowMs]);
+
+  const clearUndoToast = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoState(null);
+  }, []);
+
+  const handleGrade = useCallback(
+    async (rating: 1 | 2) => {
+      if (!activeItem) return;
+      const now = new Date();
+      const { nextProgress, log } = gradeCard(
+        activeItem.card.id,
+        activeItem.progress,
+        rating,
+        now
+      );
+
+      await db.transaction(
+        'rw',
+        db.card_progress,
+        db.review_logs,
+        db.sync_outbox,
+        async () => {
+          await db.card_progress.put(nextProgress);
+          await db.review_logs.put(log);
+          await enqueueSyncOp('card_progress', nextProgress.card_id, 'upsert');
+          await enqueueSyncOp('review_logs', log.id, 'upsert');
+        }
+      );
+
+      setRevealed(false);
+      setNowMs(now.getTime());
+      void runCloudSync(user);
+    },
+    [activeItem, runCloudSync, user]
+  );
+
+  const handleMarkKnown = useCallback(
+    async (card: CharacterCard) => {
+      const existing = await db.card_progress.get(card.id);
+      const now = Date.now();
+
+      const updated: CardProgress = existing
+        ? {
+            ...existing,
+            status: 'known',
+            known_timestamp: now,
+          }
+        : {
+            card_id: card.id,
+            status: 'known',
+            known_timestamp: now,
+            due_timestamp: now,
+            stability: 0,
+            difficulty: 0,
+            reps: 0,
+            lapses: 0,
+            last_review_timestamp: null,
+            scheduled_days: 0,
+            elapsed_days: 0,
+            learning_steps: 0,
+          };
+
+      await db.transaction('rw', db.card_progress, db.sync_outbox, async () => {
+        await db.card_progress.put(updated);
+        await enqueueSyncOp('card_progress', card.id, 'upsert');
+      });
+      setRevealed(false);
+      setNowMs(now);
+      void runCloudSync(user);
+
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      setUndoState({
+        cardId: card.id,
+        char: card.char,
+        previousProgress: existing,
+      });
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoState(null);
+        undoTimerRef.current = null;
+      }, 6000);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleUndoKnown = useCallback(async () => {
+    if (!undoState) return;
+    const { cardId, previousProgress } = undoState;
+    await db.transaction('rw', db.card_progress, db.sync_outbox, async () => {
+      if (previousProgress) {
+        await db.card_progress.put(previousProgress);
+        await enqueueSyncOp('card_progress', cardId, 'upsert');
+      } else {
+        await db.card_progress.delete(cardId);
+        await enqueueSyncOp('card_progress', cardId, 'delete');
+      }
+    });
+    setRevealed(false);
+    setNowMs(Date.now());
+    clearUndoToast();
+    void runCloudSync(user);
+  }, [undoState, clearUndoToast, runCloudSync, user]);
+
+  const handleRestoreKnown = useCallback(
+    async (cardId: string) => {
+      const existing = await db.card_progress.get(cardId);
+      if (!existing) return;
+      await db.transaction('rw', db.card_progress, db.sync_outbox, async () => {
+        if (existing.reps > 0) {
+          await db.card_progress.put({
+            ...existing,
+            status: existing.stability > 0 ? 'review' : 'learning',
+            known_timestamp: null,
+            due_timestamp: Date.now(),
+          });
+          await enqueueSyncOp('card_progress', cardId, 'upsert');
+        } else {
+          await db.card_progress.delete(cardId);
+          await enqueueSyncOp('card_progress', cardId, 'delete');
+        }
+      });
+      setNowMs(Date.now());
+      void runCloudSync(user);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleChangeDailyNewCap = useCallback(
+    async (cap: number) => {
+      await db.transaction('rw', db.settings, db.sync_outbox, async () => {
+        await db.settings.update('default', { daily_new_cap: cap });
+        await enqueueSyncOp('user_settings', 'default', 'upsert');
+      });
+      setNowMs(Date.now());
+      void runCloudSync(user);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleResetProgress = useCallback(async () => {
+    const promptMsg = user
+      ? 'Reset all FSRS progress and review logs locally and in your cloud account?'
+      : 'Reset all local FSRS progress and review logs?';
+    if (!window.confirm(promptMsg)) {
+      return;
+    }
+    await db.transaction(
+      'rw',
+      db.card_progress,
+      db.review_logs,
+      db.settings,
+      db.sync_outbox,
+      async () => {
+        await db.card_progress.clear();
+        await db.review_logs.clear();
+        await db.settings.clear();
+        await db.sync_outbox.clear();
+      }
+    );
+    await ensureDefaultSettings();
+    if (supabase && user) {
+      await supabase.from('card_progress').delete().eq('user_id', user.id);
+      await supabase.from('review_logs').delete().eq('user_id', user.id);
+      await supabase.from('user_settings').delete().eq('user_id', user.id);
+      setLastSyncedAt(Date.now());
+    }
+    setRevealed(false);
+    setNowMs(Date.now());
+    clearUndoToast();
+  }, [clearUndoToast, user]);
+
+  return (
+    <div className="min-h-screen bg-stone-50 text-stone-900">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/favicon.svg"
+              alt="1point5acres logo"
+              className="h-9 w-9 rounded-xl shadow-xs"
+            />
+            <div>
+              <h1 className="text-sm font-semibold tracking-tight text-stone-900">
+                1point5acres
+              </h1>
+              <p className="text-[11px] text-stone-500">
+                {cards.length > 0 ? '90-day Mandarin SRS' : 'Loading corpus...'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <nav className="flex items-center gap-1 rounded-xl bg-stone-100 p-1">
+              <button
+                type="button"
+                onClick={() => setTab('study')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  tab === 'study'
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Study</span>
+                <span className="rounded-full bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
+                  {snapshot.queue.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('dashboard')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  tab === 'dashboard'
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Dashboard</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTab('known')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  tab === 'known'
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Known</span>
+                <span className="rounded-full bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
+                  {snapshot.knownCount}
+                </span>
+              </button>
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              aria-label={user ? `Account (${getUserProfile(user).displayName})` : 'Sign in'}
+              title={user ? getUserProfile(user).displayName : undefined}
+              className={
+                user
+                  ? 'relative inline-flex items-center justify-center rounded-full p-0.5 transition hover:ring-2 hover:ring-stone-200'
+                  : 'inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50'
+              }
+            >
+              {user ? (
+                <>
+                  <UserAvatar user={user} size="sm" />
+                  <span
+                    className={`absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                      syncStatus === 'syncing'
+                        ? 'animate-pulse bg-amber-500'
+                        : syncStatus === 'error'
+                          ? 'bg-rose-500'
+                          : syncStatus === 'offline'
+                            ? 'bg-stone-400'
+                            : 'bg-emerald-500'
+                    }`}
+                  />
+                </>
+              ) : syncStatus === 'local-only' ? (
+                <>
+                  <CloudOff className="h-3.5 w-3.5 text-stone-400" />
+                  <span className="hidden sm:inline">Local</span>
+                </>
+              ) : (
+                <>
+                  <UserIcon className="h-3.5 w-3.5 text-stone-500" />
+                  <span>Sign in</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-4xl px-4 pt-8 pb-20 sm:px-6">
+        {corpusLoading ? (
+          <div className="mx-auto max-w-xl rounded-3xl border border-stone-200 bg-white p-12 text-center text-sm text-stone-500 shadow-xs">
+            Loading 1,500-character corpus...
+          </div>
+        ) : corpusError ? (
+          <div className="mx-auto max-w-xl rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-800">
+            {corpusError}
+          </div>
+        ) : (
+          <>
+            {tab === 'study' && (
+              <>
+                {/* Compact Session Strip */}
+                <div className="mx-auto mb-5 flex max-w-xl items-center justify-between text-xs text-stone-500">
+                  <div className="flex items-center gap-3">
+                    <span>
+                      Due: <strong className="text-stone-800">{snapshot.remainingDue}</strong>
+                    </span>
+                    <span>
+                      New: <strong className="text-amber-700">{snapshot.newPending}</strong>
+                    </span>
+                    <span>
+                      Done today: <strong className="text-emerald-700">{snapshot.completedToday}</strong>
+                    </span>
+                  </div>
+                  <span>
+                    Mastered: <strong className="text-stone-800">{snapshot.masteredTotal}</strong>
+                  </span>
+                </div>
+
+                <StudyCard
+                  item={activeItem}
+                  revealed={revealed}
+                  preview={ratingPreview}
+                  completedToday={snapshot.completedToday}
+                  dailyNewCap={snapshot.effectiveNewCap}
+                  throttleReason={snapshot.throttleReason}
+                  shortcutsDisabled={authModalOpen}
+                  onReveal={() => setRevealed(true)}
+                  onGrade={(r) => void handleGrade(r)}
+                  onMarkKnown={(card) => void handleMarkKnown(card)}
+                  onOpenDashboard={() => setTab('dashboard')}
+                />
+              </>
+            )}
+
+            {tab === 'dashboard' && (
+              <Dashboard
+                snapshot={snapshot}
+                totalPoolSize={cards.length}
+                dailyNewCap={settings.daily_new_cap}
+                onChangeDailyNewCap={(cap) => void handleChangeDailyNewCap(cap)}
+                onResetProgress={() => void handleResetProgress()}
+              />
+            )}
+
+            {tab === 'known' && (
+              <KnownCharacters
+                cards={cards}
+                progressList={progressList}
+                onRestore={(cardId) => void handleRestoreKnown(cardId)}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      <UndoToast
+        char={undoState?.char ?? null}
+        onUndo={() => void handleUndoKnown()}
+        onDismiss={clearUndoToast}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        user={user}
+        syncStatus={syncStatus}
+        pendingOutboxCount={pendingOutboxCount}
+        lastSyncedAt={lastSyncedAt}
+        syncError={syncError}
+        onClose={() => setAuthModalOpen(false)}
+        onSyncNow={() => void runCloudSync(user, true)}
+      />
+    </div>
+  );
+}
+export default App;

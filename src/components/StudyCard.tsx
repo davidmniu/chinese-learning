@@ -1,0 +1,320 @@
+import { useEffect } from 'react';
+import { AlertTriangle, CheckCircle2, EyeOff, RotateCcw, Sparkles } from 'lucide-react';
+import type { CharacterCard } from '../types';
+import type { QueueItem } from '../lib/queue';
+import type { RatingPreview } from '../lib/scheduler';
+
+interface StudyCardProps {
+  item: QueueItem | null;
+  revealed: boolean;
+  preview: RatingPreview | null;
+  completedToday: number;
+  dailyNewCap: number;
+  throttleReason: 'none' | 'downshifted' | 'paused';
+  shortcutsDisabled?: boolean;
+  onReveal: () => void;
+  onGrade: (rating: 1 | 2) => void;
+  onMarkKnown: (card: CharacterCard) => void;
+  onOpenDashboard: () => void;
+}
+
+function renderHighlightedWord(hanzi: string, targetChar: string) {
+  return Array.from(hanzi).map((ch, idx) => {
+    const isTarget = ch === targetChar;
+    return (
+      <span
+        key={`${ch}-${idx}`}
+        className={
+          isTarget
+            ? 'inline-flex items-center justify-center rounded-2xl border-2 border-amber-500 bg-amber-50 px-3 py-1 text-stone-950 shadow-xs'
+            : 'inline-flex items-center justify-center px-1 text-stone-600'
+        }
+      >
+        {ch}
+      </span>
+    );
+  });
+}
+
+export function StudyCard({
+  item,
+  revealed,
+  preview,
+  completedToday,
+  dailyNewCap,
+  throttleReason,
+  shortcutsDisabled = false,
+  onReveal,
+  onGrade,
+  onMarkKnown,
+  onOpenDashboard,
+}: StudyCardProps) {
+  useEffect(() => {
+    if (!item || shortcutsDisabled) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.code === 'Space') {
+        if (!revealed) {
+          event.preventDefault();
+          onReveal();
+        }
+        return;
+      }
+
+      if (event.key === 'x' || event.key === 'X' || event.key === 'Backspace') {
+        event.preventDefault();
+        onMarkKnown(item.card);
+        return;
+      }
+
+      if (!revealed) return;
+
+      if (event.key === '1' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        onGrade(1);
+      } else if (event.key === '2' || event.key === 'ArrowRight' || event.key === 'Enter') {
+        event.preventDefault();
+        onGrade(2);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [item, revealed, shortcutsDisabled, onReveal, onGrade, onMarkKnown]);
+
+  if (!item) {
+    return (
+      <div className="mx-auto max-w-xl rounded-3xl border border-stone-200 bg-white p-10 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+          <CheckCircle2 className="h-8 w-8" />
+        </div>
+        <h2 className="text-2xl font-semibold tracking-tight text-stone-900">
+          All caught up for now
+        </h2>
+        <p className="mt-2 text-sm text-stone-600">
+          You have completed <span className="font-semibold text-stone-900">{completedToday}</span>{' '}
+          {completedToday === 1 ? 'review' : 'reviews'} today.
+          {throttleReason === 'paused'
+            ? ' New cards are temporarily paused while clearing your review backlog.'
+            : ` Daily new card limit is set to ${dailyNewCap}/day.`}
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenDashboard}
+            className="rounded-xl bg-stone-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-stone-800"
+          >
+            View Dashboard & Forecast
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { card, isNew } = item;
+
+  return (
+    <div className="mx-auto max-w-xl">
+      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
+        {/* Card Header */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={
+                isNew
+                  ? 'inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800'
+                  : 'inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-medium text-sky-800'
+              }
+            >
+              {isNew ? (
+                <>
+                  <Sparkles className="h-3 w-3" /> New · #{card.frequency_rank}
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3 w-3" /> Review · #{card.frequency_rank}
+                </>
+              )}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onMarkKnown(card)}
+            title="Mark character as permanently known (Shortcut: X or Backspace)"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 hover:text-stone-900"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            <span>Remove from repetition set</span>
+            <kbd className="hidden rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 sm:inline">
+              X
+            </kbd>
+          </button>
+        </div>
+
+        {/* Main Compound Canvas */}
+        <div className="mt-8 flex min-h-[152px] flex-col items-center justify-center text-center">
+          <div
+            className="font-hanzi flex items-center justify-center gap-1 text-6xl font-bold tracking-tight sm:text-7xl"
+            aria-label={card.primary_word.hanzi}
+          >
+            {renderHighlightedWord(card.primary_word.hanzi, card.char)}
+          </div>
+
+          {!revealed ? (
+            <p className="mt-6 text-sm font-medium text-stone-500">
+              Say the word out loud
+            </p>
+          ) : (
+            <div className="mt-4 space-y-1">
+              <p className="text-2xl font-semibold tracking-wide text-stone-900">
+                {card.primary_word.pinyin}
+              </p>
+              <p className="text-sm text-stone-500">
+                ({card.primary_word.english_gloss})
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Front Action vs Back Details + Grading */}
+        {!revealed ? (
+          <div className="mt-8">
+            <button
+              type="button"
+              onClick={onReveal}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-6 py-4 text-base font-medium text-white transition hover:bg-stone-800 active:scale-[0.99]"
+            >
+              <span>Reveal Word</span>
+              <kbd className="rounded-md bg-stone-700 px-2 py-0.5 text-xs font-semibold text-stone-200">
+                Space
+              </kbd>
+            </button>
+          </div>
+        ) : (
+          <div className="mt-6 space-y-5 border-t border-stone-100 pt-5">
+            {/* Secondary Compounds & Components */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-xs text-stone-600">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                {card.secondary_words.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-stone-500">Also in:</span>
+                    {card.secondary_words.map((w) => (
+                      <span
+                        key={w.hanzi}
+                        className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 ring-1 ring-stone-200"
+                      >
+                        <span className="font-hanzi font-medium text-stone-900">
+                          {w.hanzi}
+                        </span>
+                        <span className="text-stone-500">{w.pinyin}</span>
+                        <span className="text-stone-400">· {w.english_gloss}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="text-stone-400">
+                Radical <span className="font-hanzi font-medium text-stone-700">{card.components.radical}</span>
+                {card.components.phonetic_hint !== card.char && (
+                  <>
+                    {' '}· Component{' '}
+                    <span className="font-hanzi font-medium text-stone-700">
+                      {card.components.phonetic_hint}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Lookalike / Confusables Module */}
+            {card.confusables.length > 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-800">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>Lookalike Warning</span>
+                </div>
+                <div className="mt-2.5 space-y-2">
+                  {card.confusables.map((conf) => (
+                    <div
+                      key={conf.char}
+                      className="flex flex-col gap-1 rounded-xl bg-white/80 px-3 py-2 text-sm ring-1 ring-amber-200/70 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-hanzi text-lg font-bold text-stone-900">
+                          {card.char}
+                        </span>
+                        <span className="text-xs text-stone-400">vs</span>
+                        <span className="font-hanzi text-lg font-bold text-amber-700">
+                          {conf.char}
+                        </span>
+                        <span className="text-xs text-stone-600">
+                          (<span className="font-hanzi">{conf.word}</span> {conf.pinyin})
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-600">{conf.distinction}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Binary Rating Buttons */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onGrade(1)}
+                className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-rose-900 transition hover:bg-rose-100 active:scale-[0.99]"
+              >
+                <span className="text-xs font-semibold text-rose-600">
+                  {preview?.againLabel ?? '1m'}
+                </span>
+                <span className="mt-0.5 flex items-center gap-2 text-base font-semibold">
+                  <span>Again</span>
+                  <kbd className="rounded bg-rose-200/70 px-1.5 py-0.5 text-xs font-semibold text-rose-800">
+                    1
+                  </kbd>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onGrade(2)}
+                className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-emerald-950 transition hover:bg-emerald-100 active:scale-[0.99]"
+              >
+                <span className="text-xs font-semibold text-emerald-700">
+                  {preview?.goodLabel ?? '10m'}
+                </span>
+                <span className="mt-0.5 flex items-center gap-2 text-base font-semibold">
+                  <span>Good</span>
+                  <kbd className="rounded bg-emerald-200/70 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
+                    2
+                  </kbd>
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Shortcut Footer Hint */}
+      <p className="mt-4 text-center text-xs text-stone-400">
+        Shortcuts: <span className="font-medium text-stone-500">Space</span> reveal ·{' '}
+        <span className="font-medium text-stone-500">1 / ←</span> Again ·{' '}
+        <span className="font-medium text-stone-500">2 / → / Enter</span> Good ·{' '}
+        <span className="font-medium text-stone-500">X</span> Mark Known
+      </p>
+    </div>
+  );
+}

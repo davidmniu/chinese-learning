@@ -1,0 +1,217 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import charactersData from '../../../public/data/characters.json';
+import { HeritageMandarinDB, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from '../db';
+import { buildStudySnapshot, computeBacklogThrottle } from '../queue';
+import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
+import { mergeProgressRecords, mergeReviewLogs } from '../sync';
+import { getUserProfile, type AuthUser } from '../supabase';
+import type { CardProgress, CharacterCard, ReviewLog, UserSettings } from '../../types';
+
+const CHARACTER_CARDS = charactersData as CharacterCard[];
+
+describe('seed dataset integrity', () => {
+  it('contains 1,500 unique characters with valid primary compounds', () => {
+    expect(CHARACTER_CARDS.length).toBe(1500);
+    const ids = new Set(CHARACTER_CARDS.map((c) => c.id));
+    const chars = new Set(CHARACTER_CARDS.map((c) => c.char));
+    expect(ids.size).toBe(1500);
+    expect(chars.size).toBe(1500);
+
+    for (const card of CHARACTER_CARDS) {
+      expect(card.primary_word.hanzi).toHaveLength(2);
+      expect(card.primary_word.hanzi).toContain(card.char);
+      expect(card.primary_word.pinyin.length).toBeGreaterThan(0);
+      expect(card.primary_word.english_gloss.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('FSRS binary scheduler', () => {
+  it('grades new cards as Again (1) or Good (2) and previews intervals', () => {
+    const now = new Date('2026-12-03T10:00:00Z');
+    const preview = previewRatings('char_0001', undefined, now);
+    expect(preview.againLabel).toBeTruthy();
+    expect(preview.goodLabel).toBeTruthy();
+
+    const goodRes = gradeCard('char_0001', undefined, 2, now);
+    expect(goodRes.nextProgress.reps).toBe(1);
+    expect(goodRes.nextProgress.lapses).toBe(0);
+    expect(goodRes.nextProgress.stability).toBeGreaterThan(0);
+    expect(goodRes.log.rating).toBe(2);
+    expect(goodRes.log.was_new).toBe(true);
+
+    const againRes = gradeCard('char_0002', undefined, 1, now);
+    expect(againRes.nextProgress.reps).toBe(1);
+    expect(againRes.log.rating).toBe(1);
+    expect(againRes.nextProgress.due_timestamp).toBeLessThan(goodRes.nextProgress.due_timestamp);
+  });
+});
+
+describe('queue priority, zero-quota known skip, and throttling', () => {
+  it('prioritizes due cards before new cards and excludes known cards without consuming quota', () => {
+    const nowMs = new Date('2026-12-03T12:00:00Z').getTime();
+    const settings: UserSettings = {
+      id: 'default',
+      daily_new_cap: 3,
+      throttle_paused: false,
+      start_date_timestamp: getStartOfLocalDay(nowMs),
+    };
+
+    const progressList: CardProgress[] = [
+      // char_0001 marked known (must not consume daily new quota!)
+      {
+        ...createInitialProgress('char_0001', nowMs),
+        status: 'known',
+        known_timestamp: nowMs - 1000,
+      },
+      // char_0005 is due now
+      {
+        ...createInitialProgress('char_0005', nowMs - 86_400_000),
+        status: 'review',
+        stability: 25,
+        difficulty: 4,
+        reps: 4,
+        due_timestamp: nowMs - 60_000,
+        last_review_timestamp: nowMs - 86_400_000,
+      },
+    ];
+    const logs: ReviewLog[] = [];
+
+    const snap = buildStudySnapshot(CHARACTER_CARDS, progressList, logs, settings, nowMs);
+    expect(snap.remainingDue).toBe(1);
+    expect(snap.newPending).toBe(3);
+    expect(snap.queue.map((q) => q.card.id)).toEqual([
+      'char_0005',
+      'char_0002',
+      'char_0003',
+      'char_0004',
+    ]);
+    expect(snap.knownCount).toBe(1);
+    expect(snap.maturedCount).toBe(1);
+    expect(snap.masteredTotal).toBe(2);
+  });
+
+  it('applies backlog throttling and hysteresis rules accurately', () => {
+    expect(computeBacklogThrottle(50, 15, false)).toEqual({
+      effectiveNewCap: 15,
+      throttlePaused: false,
+      throttleReason: 'none',
+    });
+    expect(computeBacklogThrottle(51, 15, false)).toEqual({
+      effectiveNewCap: 5,
+      throttlePaused: false,
+      throttleReason: 'downshifted',
+    });
+    expect(computeBacklogThrottle(81, 15, false)).toEqual({
+      effectiveNewCap: 0,
+      throttlePaused: true,
+      throttleReason: 'paused',
+    });
+    // Hysteresis stays paused at 45 until < 30
+    expect(computeBacklogThrottle(45, 15, true)).toEqual({
+      effectiveNewCap: 0,
+      throttlePaused: true,
+      throttleReason: 'paused',
+    });
+    expect(computeBacklogThrottle(29, 15, true)).toEqual({
+      effectiveNewCap: 15,
+      throttlePaused: false,
+      throttleReason: 'none',
+    });
+  });
+});
+
+describe('Dexie persistence & sync merge', () => {
+  it('stores settings/progress and coalesces outbox operations', async () => {
+    const testDb = new HeritageMandarinDB(`test-db-${Date.now()}`);
+    const settings = await ensureDefaultSettings(testDb);
+    expect(settings.daily_new_cap).toBe(15);
+
+    const { nextProgress, log } = gradeCard('char_0001', undefined, 2, new Date());
+    await testDb.card_progress.put(nextProgress);
+    await testDb.review_logs.put(log);
+    await enqueueSyncOp('card_progress', 'char_0001', 'upsert', testDb);
+    await enqueueSyncOp('card_progress', 'char_0001', 'upsert', testDb);
+
+    const stored = await testDb.card_progress.get('char_0001');
+    expect(stored?.reps).toBe(1);
+    expect(await testDb.review_logs.count()).toBe(1);
+    expect(await testDb.sync_outbox.count()).toBe(1);
+    await testDb.delete();
+  });
+
+  it('merges local and remote card_progress by latest activity timestamp and unions logs', () => {
+    const localOnly = createInitialProgress('char_0001', 1000);
+    localOnly.status = 'known';
+    localOnly.known_timestamp = 5000;
+
+    const localOlder: CardProgress = {
+      ...createInitialProgress('char_0002', 1000),
+      status: 'learning',
+      reps: 1,
+      last_review_timestamp: 2000,
+    };
+    const remoteNewer: CardProgress = {
+      ...createInitialProgress('char_0002', 1000),
+      status: 'review',
+      reps: 3,
+      last_review_timestamp: 9000,
+    };
+    const remoteOnly: CardProgress = {
+      ...createInitialProgress('char_0003', 1000),
+      status: 'review',
+      reps: 2,
+      last_review_timestamp: 4000,
+    };
+
+    const merged = mergeProgressRecords([localOnly, localOlder], [remoteNewer, remoteOnly]);
+    expect(merged.toWriteLocal.map((p) => p.card_id).sort()).toEqual(['char_0002', 'char_0003']);
+    expect(merged.toPushRemote.map((p) => p.card_id)).toEqual(['char_0001']);
+
+    const logA: ReviewLog = {
+      id: 'rev_1',
+      card_id: 'char_0001',
+      rating: 2,
+      review_timestamp: 1000,
+      elapsed_days: 0,
+      scheduled_days: 1,
+      was_new: true,
+    };
+    const logB: ReviewLog = { ...logA, id: 'rev_2', card_id: 'char_0002' };
+    const logMerged = mergeReviewLogs([logA], [logA, logB]);
+    expect(logMerged.toWriteLocal.map((l) => l.id)).toEqual(['rev_2']);
+    expect(logMerged.toPushRemote).toEqual([]);
+  });
+
+  it('extracts full name, avatar URL, and initials from Google OAuth user metadata', () => {
+    const googleUser = {
+      id: 'usr_1',
+      email: 'david@example.com',
+      user_metadata: {
+        full_name: 'David Niu',
+        avatar_url: 'https://lh3.googleusercontent.com/a/example',
+      },
+    } as unknown as AuthUser;
+
+    expect(getUserProfile(googleUser)).toEqual({
+      displayName: 'David Niu',
+      email: 'david@example.com',
+      avatarUrl: 'https://lh3.googleusercontent.com/a/example',
+      initials: 'DN',
+    });
+
+    const magicLinkUser = {
+      id: 'usr_2',
+      email: 'alex@example.com',
+      user_metadata: {},
+    } as unknown as AuthUser;
+
+    expect(getUserProfile(magicLinkUser)).toEqual({
+      displayName: 'alex',
+      email: 'alex@example.com',
+      avatarUrl: null,
+      initials: 'AL',
+    });
+  });
+});
