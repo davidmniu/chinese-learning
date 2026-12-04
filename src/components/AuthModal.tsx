@@ -265,6 +265,18 @@ export function AuthModal({
                 this device.
               </p>
             )}
+
+            <p className="pt-1 text-center text-[11px] text-stone-400">
+              By signing in, you agree to our{' '}
+              <a href="/terms.html" className="underline hover:text-stone-600">
+                Terms
+              </a>{' '}
+              and{' '}
+              <a href="/privacy.html" className="underline hover:text-stone-600">
+                Privacy Policy
+              </a>
+              .
+            </p>
           </div>
         )}
 

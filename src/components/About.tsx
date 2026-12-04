@@ -27,7 +27,7 @@ export function About({ onStartStudying }: AboutProps) {
         </p>
       </div>
 
-      <div className="mt-8">
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-stone-100 pt-6">
         <button
           type="button"
           onClick={onStartStudying}
@@ -36,6 +36,15 @@ export function About({ onStartStudying }: AboutProps) {
           <span>Start studying</span>
           <ArrowRight className="h-4 w-4" />
         </button>
+
+        <div className="flex items-center gap-4 text-xs text-stone-400">
+          <a href="/privacy.html" className="transition hover:text-stone-700">
+            Privacy Policy
+          </a>
+          <a href="/terms.html" className="transition hover:text-stone-700">
+            Terms of Service
+          </a>
+        </div>
       </div>
     </div>
   );

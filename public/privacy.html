@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy · 1point5acres</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        background-color: #fafaf9;
+        color: #1c1917;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      .container {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 24px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        color: #1c1917;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .brand img {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+      }
+      .nav-links {
+        display: flex;
+        gap: 16px;
+        font-size: 13px;
+      }
+      .nav-links a {
+        color: #57534e;
+        text-decoration: none;
+      }
+      .nav-links a:hover {
+        color: #1c1917;
+      }
+      main {
+        background: #ffffff;
+        border: 1px solid #e7e5e4;
+        border-radius: 24px;
+        padding: 32px 28px;
+      }
+      .eyebrow {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #d97706;
+      }
+      h1 {
+        margin: 8px 0 4px;
+        font-size: 28px;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .updated {
+        margin: 0 0 24px;
+        font-size: 13px;
+        color: #78716c;
+      }
+      h2 {
+        margin: 26px 0 8px;
+        font-size: 16px;
+        font-weight: 600;
+        color: #1c1917;
+      }
+      p,
+      li {
+        font-size: 14px;
+        color: #44403c;
+      }
+      ul {
+        margin: 8px 0 12px;
+        padding-left: 20px;
+      }
+      li {
+        margin-bottom: 6px;
+      }
+      a {
+        color: #b45309;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <a class="brand" href="/">
+          <img src="/favicon.svg" alt="1point5acres logo" />
+          <span>1point5acres</span>
+        </a>
+        <nav class="nav-links">
+          <a href="/">Home</a>
+          <a href="/terms.html">Terms of Service</a>
+        </nav>
+      </header>
+
+      <main>
+        <p class="eyebrow">1point5acres</p>
+        <h1>Privacy Policy</h1>
+        <p class="updated">Last updated: December 3, 2026</p>
+
+        <p>
+          <strong>1point5acres</strong> (<a href="https://1point5acres.vercel.app">https://1point5acres.vercel.app</a>)
+          is a Mandarin Chinese spaced-repetition web application. This policy explains what data
+          the app stores and how it is used.
+        </p>
+
+        <h2>1. Data Stored Locally in Your Browser</h2>
+        <p>
+          You can use 1point5acres without creating an account. Your study progress, character
+          review intervals, known-character exclusions, daily pacing settings, and review logs are
+          stored locally in your browser via IndexedDB.
+        </p>
+
+        <h2>2. Account Information &amp; Cloud Sync (Optional)</h2>
+        <p>
+          If you choose to sign in using <strong>Google OAuth</strong> or an
+          <strong>Email Magic Link</strong> (powered by Supabase Auth) to sync progress across
+          devices, we receive and store only:
+        </p>
+        <ul>
+          <li>Your email address and authentication user ID.</li>
+          <li>
+            Basic Google profile details provided during sign-in (display name and profile photo URL,
+            when available), used solely to display your account avatar in the app header.
+          </li>
+          <li>
+            Your synced learning records (<code>card_progress</code>, <code>review_logs</code>, and
+            <code>user_settings</code>) in Supabase PostgreSQL, protected by Row Level Security so
+            only your authenticated account can read or modify your records.
+          </li>
+        </ul>
+
+        <h2>3. How We Use Your Data</h2>
+        <ul>
+          <li>To schedule character reviews and track your literacy progress across sessions and devices.</li>
+          <li>To authenticate your sign-in session.</li>
+          <li>
+            We do <strong>not</strong> sell your personal information, serve third-party ads, or
+            share your Google user data with third-party data brokers or AI model training pipelines.
+          </li>
+        </ul>
+
+        <h2>4. Data Retention &amp; Deletion</h2>
+        <ul>
+          <li>
+            You can clear all local and synced study progress at any time using
+            <strong>Reset Local Progress</strong> in the Dashboard tab (or by clearing site data in
+            your browser).
+          </li>
+          <li>
+            To request complete deletion of your authentication account and any associated cloud
+            records, email <a href="mailto:david.m.niu@gmail.com">david.m.niu@gmail.com</a>.
+          </li>
+        </ul>
+
+        <h2>5. Third-Party Services</h2>
+        <p>
+          1point5acres relies on <strong>Vercel</strong> for static web hosting,
+          <strong>Supabase</strong> for optional authentication and PostgreSQL cloud sync, and
+          <strong>Google OAuth</strong> when you choose to sign in with Google.
+        </p>
+
+        <h2>6. Contact</h2>
+        <p>
+          Questions about this Privacy Policy can be sent to
+          <a href="mailto:david.m.niu@gmail.com">david.m.niu@gmail.com</a>.
+        </p>
+      </main>
+    </div>
+  </body>
+</html>

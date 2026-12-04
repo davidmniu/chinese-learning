@@ -411,7 +411,7 @@ export function App() {
   ) : null;
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
+    <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900">
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-4xl flex-col gap-2.5 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-3">
@@ -580,7 +580,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-4xl px-4 pt-4 pb-20 sm:px-6 sm:pt-8">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 pb-12 sm:px-6 sm:pt-8">
         {corpusLoading ? (
           <div className="mx-auto max-w-xl rounded-3xl border border-stone-200 bg-white p-12 text-center text-sm text-stone-500 shadow-xs">
             Loading 1,500-character corpus...
@@ -653,6 +653,20 @@ export function App() {
           </>
         )}
       </main>
+
+      <footer className="border-t border-stone-200/70 bg-stone-50 py-4 text-center text-xs text-stone-400">
+        <div className="mx-auto flex max-w-4xl items-center justify-center gap-4 px-4">
+          <span>1point5acres</span>
+          <span>·</span>
+          <a href="/privacy.html" className="transition hover:text-stone-700">
+            Privacy Policy
+          </a>
+          <span>·</span>
+          <a href="/terms.html" className="transition hover:text-stone-700">
+            Terms of Service
+          </a>
+        </div>
+      </footer>
 
       <UndoToast
         char={undoState?.char ?? null}
