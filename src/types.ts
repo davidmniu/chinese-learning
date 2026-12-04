@@ -12,12 +12,18 @@ export interface ConfusableEntry {
   distinction: string;
 }
 
+export interface ReadingGroup {
+  pinyin: string;
+  words: WordEntry[];
+}
+
 export interface CharacterCard {
   id: string;
   char: string;
   frequency_rank: number;
   pinyin: string[];
   char_gloss: string;
+  readings: ReadingGroup[];
   primary_word: WordEntry;
   secondary_words: WordEntry[];
   word_bank: WordEntry[];

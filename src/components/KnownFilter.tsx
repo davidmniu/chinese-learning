@@ -339,17 +339,34 @@ export function KnownFilter({
                   </div>
 
                   {peeking ? (
-                    <div className="mt-3 space-y-1">
+                    <div className="mt-3 space-y-1.5">
                       <p className="text-base font-semibold text-stone-900">
-                        {currentCard.pinyin[0]}
+                        {currentCard.pinyin.join(' · ')}
                       </p>
                       <p className="text-xs text-stone-600">
                         {currentCard.char_gloss}
                       </p>
-                      <p className="text-xs text-stone-400">
-                        e.g. <span className="font-hanzi text-stone-600">{currentCard.primary_word.hanzi}</span>{' '}
-                        {currentCard.primary_word.pinyin} · {currentCard.primary_word.english_gloss}
-                      </p>
+                      {currentCard.readings.length > 1 ? (
+                        <div className="flex flex-wrap justify-center gap-1.5 pt-0.5 text-[11px] text-stone-500">
+                          {currentCard.readings.map((rg) => (
+                            <span
+                              key={rg.pinyin}
+                              className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 ring-1 ring-stone-200"
+                            >
+                              <strong className="text-amber-800">{rg.pinyin}</strong>
+                              <span className="font-hanzi text-stone-800">
+                                {rg.words[0]?.hanzi}
+                              </span>
+                              <span>({rg.words[0]?.english_gloss})</span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-stone-400">
+                          e.g. <span className="font-hanzi text-stone-600">{currentCard.primary_word.hanzi}</span>{' '}
+                          {currentCard.primary_word.pinyin} · {currentCard.primary_word.english_gloss}
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <span className="mt-3 inline-flex items-center gap-1 text-xs text-stone-400">

@@ -186,7 +186,7 @@ export function StudyCard({
                     {card.char}
                   </span>{' '}
                   <span className="text-stone-500">
-                    ({card.pinyin[0]}): {card.char_gloss}
+                    ({card.pinyin.join(' · ')}): {card.char_gloss}
                   </span>
                 </p>
               )}
@@ -211,9 +211,36 @@ export function StudyCard({
         ) : (
           <div className="mt-4 space-y-3.5 border-t border-stone-100 pt-4 sm:mt-6 sm:space-y-5 sm:pt-5">
             {/* Word Bank & Components */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600 sm:gap-3 sm:px-4 sm:py-3">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {prompt.relatedWords.length > 0 && (
+            <div className="space-y-2.5 rounded-2xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600 sm:px-4 sm:py-3">
+              {prompt.mode === 'solo' && card.readings.length > 1 ? (
+                <div className="space-y-2">
+                  <span className="block font-medium text-stone-500">
+                    Pronunciations &amp; examples:
+                  </span>
+                  <div className="space-y-1.5">
+                    {card.readings.map((rg) => (
+                      <div key={rg.pinyin} className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex min-w-[3rem] items-center justify-center rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                          {rg.pinyin}
+                        </span>
+                        {rg.words.map((w) => (
+                          <span
+                            key={w.hanzi}
+                            className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 ring-1 ring-stone-200"
+                          >
+                            <span className="font-hanzi font-medium text-stone-900">
+                              {w.hanzi}
+                            </span>
+                            <span className="text-stone-500">{w.pinyin}</span>
+                            <span className="text-stone-400">· {w.english_gloss}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                prompt.relatedWords.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span className="font-medium text-stone-500">
                       {prompt.mode === 'solo' ? 'Used in words:' : 'Also in:'}
@@ -231,8 +258,8 @@ export function StudyCard({
                       </span>
                     ))}
                   </div>
-                )}
-              </div>
+                )
+              )}
               <div className="text-stone-400">
                 Radical <span className="font-hanzi font-medium text-stone-700">{card.components.radical}</span>
                 {card.components.phonetic_hint !== card.char && (

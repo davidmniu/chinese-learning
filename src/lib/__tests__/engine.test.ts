@@ -22,11 +22,21 @@ describe('seed dataset integrity', () => {
     for (const card of CHARACTER_CARDS) {
       expect(card.char_gloss.length).toBeGreaterThan(0);
       expect(card.word_bank.length).toBeGreaterThanOrEqual(1);
+      expect(card.readings.length).toBeGreaterThanOrEqual(1);
+      expect(card.readings.map((r) => r.pinyin)).toEqual(card.pinyin);
+      for (const rg of card.readings) {
+        expect(rg.words.length).toBeGreaterThanOrEqual(1);
+      }
       expect(card.primary_word.hanzi).toHaveLength(2);
       expect(card.primary_word.hanzi).toContain(card.char);
       expect(card.primary_word.pinyin.length).toBeGreaterThan(0);
       expect(card.primary_word.english_gloss.length).toBeGreaterThan(0);
     }
+
+    const leCard = CHARACTER_CARDS.find((c) => c.char === '乐')!;
+    expect(leCard.pinyin).toEqual(['lè', 'yuè']);
+    expect(leCard.readings[0].words.length).toBeGreaterThanOrEqual(1);
+    expect(leCard.readings[1].words.length).toBeGreaterThanOrEqual(1);
   });
 
   it('cycles solo character on first exposure and every 3rd review, with word bank in between', () => {

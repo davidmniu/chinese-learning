@@ -23,7 +23,7 @@ export function getPracticePrompt(card: CharacterCard, reps: number = 0): Practi
     return {
       mode: 'solo',
       hanzi: card.char,
-      pinyin: card.pinyin.slice(0, 3).join(' · '),
+      pinyin: card.pinyin.join(' · '),
       gloss: card.char_gloss || card.primary_word.english_gloss,
       relatedWords: bank,
       badgeLabel: 'Solo Character',

@@ -48,6 +48,15 @@ def main() -> None:
             assert w["pinyin"] and not NUMBER_TONE_RE.search(w["pinyin"]), f"Bad word_bank pinyin: {w['pinyin']}"
             assert w["english_gloss"], f"Empty word_bank gloss for {cid}"
 
+        readings = card.get("readings")
+        assert isinstance(readings, list) and len(readings) >= 1, f"Missing readings for {cid}"
+        assert [rg["pinyin"] for rg in readings] == card["pinyin"], f"pinyin mismatch with readings for {cid}"
+        for rg in readings:
+            assert rg["pinyin"] and not NUMBER_TONE_RE.search(rg["pinyin"]), f"Bad reading pinyin: {rg}"
+            assert isinstance(rg["words"], list) and len(rg["words"]) >= 1, f"Missing examples for reading {rg} on {cid}"
+            for w in rg["words"]:
+                assert len(w["hanzi"]) == 2 and ch in w["hanzi"], f"Invalid reading example {w} for {cid}"
+
         for sw in card["secondary_words"]:
             assert len(sw["hanzi"]) == 2 and ch in sw["hanzi"], f"Invalid secondary word {sw} for {cid}"
             assert sw["pinyin"] and not NUMBER_TONE_RE.search(sw["pinyin"]), f"Bad secondary pinyin: {sw['pinyin']}"

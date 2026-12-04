@@ -21,6 +21,29 @@ RAW_DIR = Path(__file__).resolve().parent / "raw"
 OUT_PATH = Path(__file__).resolve().parent.parent / "public" / "data" / "characters.json"
 TARGET_COUNT = 1500
 
+# High-frequency homograph compounds where alphabetical CC-CEDICT order picks a rarer reading
+PREFERRED_COMPOUND_READINGS: dict[str, str] = {
+    "重点": "zhòng diǎn",
+    "便宜": "pián yi",
+    "东西": "dōng xi",
+    "地道": "dì dao",
+    "大夫": "dài fu",
+    "精神": "jīng shen",
+    "实在": "shí zài",
+    "兄弟": "xiōng dì",
+    "结果": "jié guǒ",
+    "方便": "fāng biàn",
+    "好看": "hǎo kàn",
+    "大人": "dà ren",
+    "多少": "duō shao",
+    "时候": "shí hou",
+    "明白": "míng bai",
+    "朋友": "péng you",
+    "事情": "shì qing",
+    "喜欢": "xǐ huan",
+    "知道": "zhī dào",
+}
+
 # Characters from subtitle corpora that are pure vocal interjections, slurs, or
 # mainly appear in foreign transliterations without natural everyday compounds.
 EXCLUDED_CHARS = {
@@ -239,6 +262,8 @@ def is_clean_cedict_entry(pinyin: str, defs: list[str]) -> bool:
             "vulgar",
             "(onom.)",
             "archaic variant",
+            "unofficial variant",
+            "used in place names",
             "(chemistry)",
             "(biochem)",
             "(physics)",
@@ -278,9 +303,9 @@ def load_makemeahanzi() -> dict[str, dict]:
     return data
 
 
-def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool]]], dict[str, list[str]], dict[str, str]]:
-    """Return (2-char simplified words, 1-char pinyin lists, 1-char gloss fallback)."""
-    words_2char: dict[str, list[tuple[str, str, bool]]] = {}
+def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool, int]]], dict[str, list[str]], dict[str, str]]:
+    """Return (2-char simplified words -> [(py, gloss, is_clean, sense_count)], 1-char pinyins, 1-char gloss)."""
+    words_2char: dict[str, list[tuple[str, str, bool, int]]] = {}
     char_pinyins: dict[str, list[str]] = {}
     char_gloss_fallback: dict[str, str] = {}
     line_re = re.compile(r"^(\S+)\s+(\S+)\s+\[([^\]]+)\]\s+/(.+)/$")
@@ -297,18 +322,17 @@ def load_cedict() -> tuple[dict[str, list[tuple[str, str, bool]]], dict[str, lis
             diacritic_py = numbered_pinyin_to_diacritic(raw_py)
 
             if len(simp) == 1 and "\u4e00" <= simp <= "\u9fff":
-                # Keep non-surname lowercase readings first
-                first_def = next((d for d in defs if not d.startswith("CL:")), "")
-                if not first_def.startswith("surname ") and not raw_py[0].isupper():
+                if is_clean_cedict_entry(raw_py, defs):
                     lst = char_pinyins.setdefault(simp, [])
                     if diacritic_py not in lst:
                         lst.append(diacritic_py)
-                    if simp not in char_gloss_fallback and is_clean_cedict_entry(raw_py, defs):
+                    if simp not in char_gloss_fallback:
                         char_gloss_fallback[simp] = clean_gloss(defs)
             elif len(simp) == 2 and all("\u4e00" <= c <= "\u9fff" for c in simp):
                 clean_flag = is_clean_cedict_entry(raw_py, defs)
                 gloss = clean_gloss(defs)
-                words_2char.setdefault(simp, []).append((diacritic_py, gloss, clean_flag))
+                sense_count = sum(1 for d in defs if d and not d.startswith("CL:"))
+                words_2char.setdefault(simp, []).append((diacritic_py, gloss, clean_flag, sense_count))
 
     return words_2char, char_pinyins, char_gloss_fallback
 
@@ -371,7 +395,14 @@ def main() -> None:
         clean_entries = [e for e in entries if e[2]]
         if not clean_entries:
             continue
-        py, gloss, _ = clean_entries[0]
+        preferred_py = PREFERRED_COMPOUND_READINGS.get(hanzi)
+        if preferred_py:
+            matched = [e for e in clean_entries if e[0] == preferred_py]
+            chosen = matched[0] if matched else clean_entries[0]
+        else:
+            # Prefer entries with more definitions (common spoken sense over rare literary sense)
+            chosen = max(clean_entries, key=lambda e: e[3])
+        py, gloss, _, _ = chosen
         wcount, cd = wf.get(hanzi, (0, 0))
         score = wcount * max(1, cd) if wcount > 0 else 0
         for ch in set(hanzi):
@@ -396,27 +427,113 @@ def main() -> None:
 
     selected_set = set(selected)
 
-    # Precompute word bank per selected character (up to 6 compounds)
+    # Precompute frequency-ranked readings and word bank per selected character
     primary_by_char: dict[str, tuple[str, str, str]] = {}
     secondary_by_char: dict[str, list[tuple[str, str, str]]] = {}
     word_bank_by_char: dict[str, list[tuple[str, str, str]]] = {}
+    readings_by_char: dict[str, list[dict]] = {}
+
+    def normalize_char_reading(
+        ch: str, syl: str, valid_set: set[str]
+    ) -> str | None:
+        if ch == "不" and syl == "bú" and "bù" in valid_set:
+            return "bù"
+        if ch == "一" and syl in ("yí", "yì") and "yī" in valid_set:
+            return "yī"
+        if not valid_set:
+            return syl
+        if syl in valid_set:
+            return syl
+        return None
 
     for ch in selected:
         curated = CURATED_WORDS.get(ch, [])
         corpus_candidates = by_char.get(ch, [])
 
+        # Combine curated (given high synthetic score so they rank first) + corpus candidates
+        all_candidates: list[tuple[int, str, str, str]] = []
         seen_hanzi: set[str] = set()
+        for idx_c, (hanzi, py, gloss) in enumerate(curated):
+            if hanzi not in seen_hanzi:
+                seen_hanzi.add(hanzi)
+                wcount, cd = wf.get(hanzi, (10000 - idx_c * 100, 100))
+                all_candidates.append((max(1_000_000_000 - idx_c, wcount * max(1, cd)), hanzi, py, gloss))
+        for score, hanzi, py, gloss in corpus_candidates:
+            if hanzi not in seen_hanzi:
+                seen_hanzi.add(hanzi)
+                all_candidates.append((score, hanzi, py, gloss))
+
+        valid_pinyins = char_pinyins.get(ch) or mmh[ch].get("pinyin") or []
+        valid_set = set(valid_pinyins)
+
+        reading_scores: dict[str, int] = {}
+        reading_words: dict[str, list[tuple[str, str, str]]] = {}
+
+        for score, hanzi, py_str, gloss in all_candidates:
+            parts = py_str.split()
+            if len(parts) != 2:
+                continue
+            for pos, c_in_word in enumerate(hanzi):
+                if c_in_word != ch:
+                    continue
+                norm_syl = normalize_char_reading(ch, parts[pos], valid_set)
+                if not norm_syl:
+                    continue
+                reading_scores[norm_syl] = reading_scores.get(norm_syl, 0) + max(1, score)
+                lst = reading_words.setdefault(norm_syl, [])
+                if all(existing_h != hanzi for existing_h, _, _ in lst):
+                    lst.append((hanzi, py_str, gloss))
+
+        if reading_scores:
+            top_score = max(reading_scores.values())
+            # Keep readings with meaningful corpus presence (or at least 0.1% of top reading's score)
+            kept_readings = [
+                r
+                for r, sc in sorted(reading_scores.items(), key=lambda x: (-x[1], x[0]))
+                if sc == top_score or sc >= 1000 or sc >= top_score * 0.001
+            ][:4]
+            readings_list = [
+                {
+                    "pinyin": r,
+                    "words": [
+                        {"hanzi": h, "pinyin": p, "english_gloss": g}
+                        for h, p, g in reading_words[r][:2]
+                    ],
+                }
+                for r in kept_readings
+            ]
+        else:
+            # Fallback if all candidates were neutral-tone sandhi/unmatched
+            _, f_hanzi, f_py, f_gloss = all_candidates[0]
+            fallback_syl = valid_pinyins[0] if valid_pinyins else f_py.split()[f_hanzi.index(ch)]
+            readings_list = [
+                {
+                    "pinyin": fallback_syl,
+                    "words": [
+                        {"hanzi": h, "pinyin": p, "english_gloss": g}
+                        for _, h, p, g in all_candidates[:2]
+                    ],
+                }
+            ]
+
+        readings_by_char[ch] = readings_list
+
+        # Build interleaved word_bank (up to 6 words) across readings, then fill by frequency
         merged: list[tuple[str, str, str]] = []
-        for hanzi, py, gloss in curated:
-            if hanzi not in seen_hanzi:
-                seen_hanzi.add(hanzi)
-                merged.append((hanzi, py, gloss))
-        for _, hanzi, py, gloss in corpus_candidates:
-            if hanzi not in seen_hanzi:
-                seen_hanzi.add(hanzi)
-                merged.append((hanzi, py, gloss))
+        merged_hanzi: set[str] = set()
+        for slot in range(2):
+            for rg in readings_list:
+                if slot < len(rg["words"]):
+                    w = rg["words"][slot]
+                    if w["hanzi"] not in merged_hanzi:
+                        merged_hanzi.add(w["hanzi"])
+                        merged.append((w["hanzi"], w["pinyin"], w["english_gloss"]))
+        for _, hanzi, py, gloss in all_candidates:
             if len(merged) >= 6:
                 break
+            if hanzi not in merged_hanzi:
+                merged_hanzi.add(hanzi)
+                merged.append((hanzi, py, gloss))
 
         primary_by_char[ch] = merged[0]
         secondary_by_char[ch] = merged[1:3]
@@ -450,13 +567,8 @@ def main() -> None:
         etym = info.get("etymology") or {}
         phonetic_hint = etym.get("phonetic") or radical
 
-        py_list = char_pinyins.get(ch) or info.get("pinyin") or []
-        if not py_list:
-            # Fallback to reading from primary word
-            p_word, p_py, _ = primary_by_char[ch]
-            py_parts = p_py.split()
-            pos = p_word.index(ch)
-            py_list = [py_parts[pos]] if pos < len(py_parts) else [p_py]
+        readings_list = readings_by_char[ch]
+        py_list = [rg["pinyin"] for rg in readings_list]
 
         p_hanzi, p_py, p_gloss = primary_by_char[ch]
         sec_words = [
@@ -513,8 +625,9 @@ def main() -> None:
             "id": f"char_{idx:04d}",
             "char": ch,
             "frequency_rank": idx,
-            "pinyin": py_list[:4],
+            "pinyin": py_list,
             "char_gloss": c_gloss,
+            "readings": readings_list,
             "primary_word": {
                 "hanzi": p_hanzi,
                 "pinyin": p_py,
