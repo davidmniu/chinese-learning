@@ -1,4 +1,5 @@
-import { AlertCircle, Flame, RotateCcw, Target, TrendingUp } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Flame, Info, RotateCcw, Target, TrendingUp } from 'lucide-react';
 import { formatShareSummary, type StudySnapshot } from '../lib/queue';
 import { ShareProgressButton } from './ShareProgressButton';
 
@@ -17,6 +18,25 @@ export function Dashboard({
   onChangeDailyNewCap,
   onResetProgress,
 }: DashboardProps) {
+  const [forecastHovered, setForecastHovered] = useState(false);
+  const [forecastPinned, setForecastPinned] = useState(false);
+  const forecastInfoRef = useRef<HTMLDivElement | null>(null);
+  const showForecastInfo = forecastHovered || forecastPinned;
+
+  useEffect(() => {
+    if (!forecastPinned) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        forecastInfoRef.current &&
+        !forecastInfoRef.current.contains(event.target as Node)
+      ) {
+        setForecastPinned(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [forecastPinned]);
+
   const maxForecast = Math.max(1, ...snapshot.forecast7d.map((b) => b.count));
   const target90DayTotal = Math.min(1500, totalPoolSize);
   const expectedPaceByDay = Math.round((target90DayTotal * snapshot.dayNumber) / 90);
@@ -180,11 +200,40 @@ export function Dashboard({
       {/* 7-Day Workload Forecast & Settings */}
       <div className="grid gap-6 md:grid-cols-3">
         <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xs md:col-span-2">
-          <div className="flex items-center gap-2">
+          <div
+            ref={forecastInfoRef}
+            className="relative flex items-center gap-2"
+          >
             <TrendingUp className="h-4 w-4 text-stone-500" />
             <h2 className="text-base font-semibold text-stone-900">
               7-Day Workload Forecast
             </h2>
+            <div
+              className="relative flex items-center"
+              onMouseEnter={() => setForecastHovered(true)}
+              onMouseLeave={() => setForecastHovered(false)}
+            >
+              <button
+                type="button"
+                aria-label="How 7-day workload forecast works"
+                aria-expanded={showForecastInfo}
+                onClick={() => setForecastPinned((v) => !v)}
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+              >
+                <Info className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {showForecastInfo && (
+              <div
+                role="tooltip"
+                onMouseEnter={() => setForecastHovered(true)}
+                onMouseLeave={() => setForecastHovered(false)}
+                className="absolute top-full left-0 z-20 mt-2 w-72 max-w-[calc(100vw-4rem)] rounded-2xl border border-stone-200 bg-stone-900 p-3 text-xs leading-relaxed text-stone-100 shadow-lg"
+              >
+                Counts only cards already in your active deck based on their current due date. Future new cards and repeated reviews aren&apos;t simulated yet, so later days fill in as you study.
+              </div>
+            )}
           </div>
           <p className="mt-1 text-xs text-stone-500">
             Scheduled active reviews due each day
