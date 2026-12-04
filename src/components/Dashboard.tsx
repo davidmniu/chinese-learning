@@ -130,7 +130,7 @@ export function Dashboard({
           />
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-3 border-t border-stone-100 pt-4 text-xs sm:gap-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-stone-100 pt-4 text-xs sm:grid-cols-4 sm:gap-4">
           <div className="flex flex-col justify-between">
             <span className="text-stone-500">
               <span className="sm:hidden">Matured</span>
@@ -153,6 +153,17 @@ export function Dashboard({
             </span>
             <p className="mt-1 text-base font-semibold text-stone-900">
               {snapshot.learningCount}
+            </p>
+          </div>
+          <div className="flex flex-col justify-between">
+            <span className="text-stone-500">Study Streak</span>
+            <p className="mt-1 flex items-baseline gap-1.5 text-base font-semibold text-stone-900">
+              <span className={snapshot.reviewedToday ? 'text-amber-600' : 'text-stone-900'}>
+                {snapshot.currentStreak}d
+              </span>
+              <span className="text-[11px] font-normal text-stone-400">
+                (Best {snapshot.longestStreak}d)
+              </span>
             </p>
           </div>
         </div>

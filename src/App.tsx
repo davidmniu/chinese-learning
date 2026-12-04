@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, BookOpen, CloudOff, EyeOff, Info, User as UserIcon } from 'lucide-react';
+import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Info, User as UserIcon } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
 import { buildStudySnapshot } from './lib/queue';
 import { gradeCard, previewRatings } from './lib/scheduler';
@@ -378,6 +378,38 @@ export function App() {
     clearUndoToast();
   }, [clearUndoToast, user]);
 
+  const streakBadge = user ? (
+    <button
+      type="button"
+      onClick={() => setTab('dashboard')}
+      title={
+        snapshot.reviewedToday
+          ? `${snapshot.currentStreak}-day streak (reviewed today · best ${snapshot.longestStreak}d)`
+          : snapshot.currentStreak > 0
+            ? `${snapshot.currentStreak}-day streak — review a card today to keep it going`
+            : 'Start a daily study streak today'
+      }
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
+        snapshot.reviewedToday
+          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+          : snapshot.currentStreak > 0
+            ? 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+            : 'border-stone-200 bg-white text-stone-400 hover:bg-stone-50'
+      }`}
+    >
+      <Flame
+        className={`h-3.5 w-3.5 ${
+          snapshot.reviewedToday
+            ? 'fill-amber-500 text-amber-500'
+            : snapshot.currentStreak > 0
+              ? 'text-amber-500'
+              : 'text-stone-400'
+        }`}
+      />
+      <span>{snapshot.currentStreak}d</span>
+    </button>
+  ) : null;
+
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       {/* Top Navigation */}
@@ -397,7 +429,8 @@ export function App() {
               />
             </button>
 
-            <div className="sm:hidden">
+            <div className="flex items-center gap-2 sm:hidden">
+              {streakBadge}
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
@@ -501,17 +534,19 @@ export function App() {
               </button>
             </nav>
 
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              aria-label={user ? `Account (${getUserProfile(user).displayName})` : 'Sign in'}
-              title={user ? getUserProfile(user).displayName : undefined}
-              className={
-                user
-                  ? 'relative hidden shrink-0 items-center justify-center rounded-full p-0.5 transition hover:ring-2 hover:ring-stone-200 sm:inline-flex'
-                  : 'hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50 sm:inline-flex'
-              }
-            >
+            <div className="hidden items-center gap-2 sm:flex">
+              {streakBadge}
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                aria-label={user ? `Account (${getUserProfile(user).displayName})` : 'Sign in'}
+                title={user ? getUserProfile(user).displayName : undefined}
+                className={
+                  user
+                    ? 'relative inline-flex shrink-0 items-center justify-center rounded-full p-0.5 transition hover:ring-2 hover:ring-stone-200'
+                    : 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-50'
+                }
+              >
               {user ? (
                 <>
                   <UserAvatar user={user} size="sm" />
@@ -538,7 +573,8 @@ export function App() {
                   <span>Sign in</span>
                 </>
               )}
-            </button>
+              </button>
+            </div>
           </div>
         </div>
       </header>

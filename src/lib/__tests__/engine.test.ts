@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import charactersData from '../../../public/data/characters.json';
 import { HeritageMandarinDB, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from '../db';
-import { buildStudySnapshot, computeBacklogThrottle } from '../queue';
+import { buildStudySnapshot, computeBacklogThrottle, computeStudyStreak } from '../queue';
 import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
 import { mergeProgressRecords, mergeReviewLogs } from '../sync';
 import { getPracticePrompt } from '../prompts';
@@ -261,6 +261,49 @@ describe('Dexie persistence & sync merge', () => {
       email: 'alex@example.com',
       avatarUrl: null,
       initials: 'AL',
+    });
+  });
+
+  it('computes current and longest study streaks across local calendar days', () => {
+    const makeLog = (id: string, isoLocal: string): ReviewLog => ({
+      id,
+      card_id: 'char_0001',
+      rating: 2,
+      review_timestamp: new Date(isoLocal).getTime(),
+      elapsed_days: 0,
+      scheduled_days: 1,
+      was_new: true,
+    });
+
+    const now = new Date('2026-12-05T14:00:00').getTime();
+
+    // Active 2-day streak ending yesterday (pending today), plus earlier 3-day best streak
+    const logsPending = [
+      makeLog('1', '2026-11-10T09:00:00'),
+      makeLog('2', '2026-11-11T10:00:00'),
+      makeLog('3', '2026-11-12T11:00:00'),
+      makeLog('4', '2026-12-03T18:00:00'),
+      makeLog('5', '2026-12-04T20:00:00'),
+    ];
+    expect(computeStudyStreak(logsPending, now)).toEqual({
+      currentStreak: 2,
+      longestStreak: 3,
+      reviewedToday: false,
+    });
+
+    // Adding a review today extends current streak to 3 and sets reviewedToday = true
+    const logsDoneToday = [...logsPending, makeLog('6', '2026-12-05T08:30:00')];
+    expect(computeStudyStreak(logsDoneToday, now)).toEqual({
+      currentStreak: 3,
+      longestStreak: 3,
+      reviewedToday: true,
+    });
+
+    // Gap before today + yesterday resets current streak to 0
+    expect(computeStudyStreak([makeLog('7', '2026-12-01T10:00:00')], now)).toEqual({
+      currentStreak: 0,
+      longestStreak: 1,
+      reviewedToday: false,
     });
   });
 });

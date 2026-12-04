@@ -79,9 +79,70 @@ export interface StudySnapshot {
   retention30d: number | null;
   forecast7d: ForecastBucket[];
   dayNumber: number;
+  currentStreak: number;
+  longestStreak: number;
+  reviewedToday: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function toLocalDayKey(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function stepLocalDayKey(dayKey: string, deltaDays: number): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  return toLocalDayKey(dt.getTime());
+}
+
+export function computeStudyStreak(
+  logs: ReviewLog[],
+  nowMs: number = Date.now()
+): { currentStreak: number; longestStreak: number; reviewedToday: boolean } {
+  const activeDays = new Set<string>();
+  for (const log of logs) {
+    activeDays.add(toLocalDayKey(log.review_timestamp));
+  }
+
+  if (activeDays.size === 0) {
+    return { currentStreak: 0, longestStreak: 0, reviewedToday: false };
+  }
+
+  const todayKey = toLocalDayKey(nowMs);
+  const yesterdayKey = stepLocalDayKey(todayKey, -1);
+  const reviewedToday = activeDays.has(todayKey);
+
+  let currentStreak = 0;
+  let cursor = reviewedToday ? todayKey : activeDays.has(yesterdayKey) ? yesterdayKey : null;
+  while (cursor && activeDays.has(cursor)) {
+    currentStreak += 1;
+    cursor = stepLocalDayKey(cursor, -1);
+  }
+
+  const sortedDays = Array.from(activeDays).sort();
+  let longestStreak = 0;
+  let run = 0;
+  let prevDay: string | null = null;
+
+  for (const day of sortedDays) {
+    if (prevDay && stepLocalDayKey(prevDay, 1) === day) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    if (run > longestStreak) {
+      longestStreak = run;
+    }
+    prevDay = day;
+  }
+
+  return { currentStreak, longestStreak, reviewedToday };
+}
 
 export function buildStudySnapshot(
   cards: CharacterCard[],
@@ -202,6 +263,7 @@ export function buildStudySnapshot(
     1,
     Math.min(90, Math.floor((startOfToday - settings.start_date_timestamp) / DAY_MS) + 1)
   );
+  const streak = computeStudyStreak(logs, nowMs);
 
   return {
     queue,
@@ -220,5 +282,8 @@ export function buildStudySnapshot(
     retention30d,
     forecast7d,
     dayNumber,
+    currentStreak: streak.currentStreak,
+    longestStreak: streak.longestStreak,
+    reviewedToday: streak.reviewedToday,
   };
 }
