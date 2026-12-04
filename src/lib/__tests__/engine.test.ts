@@ -7,6 +7,7 @@ import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
 import { mergeProgressRecords, mergeReviewLogs } from '../sync';
 import { getPracticePrompt } from '../prompts';
 import { getUserProfile, type AuthUser } from '../supabase';
+import { evaluateSwipe } from '../../components/SwipeableCard';
 import type { CardProgress, CharacterCard, ReviewLog, UserSettings } from '../../types';
 
 const CHARACTER_CARDS = charactersData as CharacterCard[];
@@ -318,5 +319,14 @@ describe('Dexie persistence & sync merge', () => {
     expect(text).toBe(
       '1point5acres · 📅 18d · 🔥 12d\nSeen: 245 / 1,500\nMastered: 190 / 1,500'
     );
+  });
+
+  it('evaluates Quizlet-style swipe distance and velocity thresholds', () => {
+    expect(evaluateSwipe(90, 0.1)).toBe('right');
+    expect(evaluateSwipe(-90, -0.1)).toBe('left');
+    expect(evaluateSwipe(40, 0.6)).toBe('right');
+    expect(evaluateSwipe(-40, -0.6)).toBe('left');
+    expect(evaluateSwipe(20, 0.9)).toBeNull();
+    expect(evaluateSwipe(50, 0.1)).toBeNull();
   });
 });

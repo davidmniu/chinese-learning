@@ -6,6 +6,7 @@ import type { RatingPreview } from '../lib/scheduler';
 import { getPracticePrompt } from '../lib/prompts';
 import { HighlightedWord } from './HighlightedWord';
 import { ShareProgressButton } from './ShareProgressButton';
+import { SwipeableCard } from './SwipeableCard';
 
 interface StudyCardProps {
   item: QueueItem | null;
@@ -115,11 +116,21 @@ export function StudyCard({
   }
 
   const { card, isNew } = item;
-  const prompt = getPracticePrompt(card, item.progress?.reps ?? 0);
+  const reps = item.progress?.reps ?? 0;
+  const prompt = getPracticePrompt(card, reps);
 
   return (
-    <div className="mx-auto max-w-xl">
-      <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-8">
+    <div className="mx-auto max-w-xl overflow-x-hidden px-0.5 py-0.5">
+      <SwipeableCard
+        key={`${card.id}-${reps}`}
+        enabled={revealed}
+        leftLabel="Again"
+        rightLabel="Good"
+        leftTone="rose"
+        onSwipeLeft={() => onGrade(1)}
+        onSwipeRight={() => onGrade(2)}
+        className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-8"
+      >
         {/* Card Header */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -162,7 +173,12 @@ export function StudyCard({
         </div>
 
         {/* Main Character / Compound Canvas */}
-        <div className="mt-5 flex min-h-[112px] flex-col items-center justify-center text-center sm:mt-8 sm:min-h-[152px]">
+        <div
+          onClick={!revealed ? onReveal : undefined}
+          className={`mt-5 flex min-h-[112px] flex-col items-center justify-center text-center sm:mt-8 sm:min-h-[152px] ${
+            !revealed ? 'cursor-pointer' : ''
+          }`}
+        >
           <div
             className="font-hanzi flex items-center justify-center gap-1 text-5xl font-bold tracking-tight sm:text-7xl"
             aria-label={prompt.hanzi}
@@ -349,7 +365,14 @@ export function StudyCard({
             </div>
           </div>
         )}
-      </div>
+      </SwipeableCard>
+
+      {/* Mobile Swipe Hint */}
+      <p className="mt-3 text-center text-xs text-stone-400 sm:hidden">
+        {revealed
+          ? 'Swipe left for Again · right for Good'
+          : 'Tap card to reveal'}
+      </p>
 
       {/* Shortcut Footer Hint (Desktop only) */}
       <p className="mt-4 hidden text-center text-xs text-stone-400 sm:block">

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { CardProgress, CharacterCard } from '../types';
 import { HighlightedWord } from './HighlightedWord';
+import { SwipeableCard } from './SwipeableCard';
 
 interface KnownFilterProps {
   cards: CharacterCard[];
@@ -306,8 +307,17 @@ export function KnownFilter({
               )}
             </div>
           ) : (
-            <div className="mx-auto max-w-md space-y-3">
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs sm:p-6">
+            <div className="mx-auto max-w-md space-y-3 overflow-x-hidden px-0.5 py-0.5">
+              <SwipeableCard
+                key={currentCard.id}
+                enabled
+                leftLabel="Learn Later"
+                rightLabel="Know It"
+                leftTone="stone"
+                onSwipeLeft={handleLearnLater}
+                onSwipeRight={() => void handleKnowIt()}
+                className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs sm:p-6"
+              >
                 <div className="flex items-center justify-between text-xs text-stone-500">
                   <span className="rounded-full bg-stone-100 px-2.5 py-1 font-medium text-stone-700">
                     Rank #{currentCard.frequency_rank}
@@ -402,7 +412,11 @@ export function KnownFilter({
                     </kbd>
                   </button>
                 </div>
-              </div>
+              </SwipeableCard>
+
+              <p className="text-center text-xs text-stone-400 sm:hidden">
+                Swipe left for Learn Later · right for Know It
+              </p>
 
               <p className="hidden text-center text-xs text-stone-400 sm:block">
                 Shortcuts: <span className="font-medium text-stone-500">Space</span> peek ·{' '}
