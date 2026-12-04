@@ -7,11 +7,7 @@ interface AboutProps {
 export function About({ onStartStudying }: AboutProps) {
   return (
     <div className="mx-auto max-w-xl rounded-2xl border border-stone-200 bg-white p-6 shadow-xs sm:rounded-3xl sm:p-10">
-      <p className="text-xs font-semibold uppercase tracking-widest text-amber-600">
-        1point5acres
-      </p>
-
-      <h2 className="mt-3 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+      <h2 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
         Read the Chinese you already speak.
       </h2>
 

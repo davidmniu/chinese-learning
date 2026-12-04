@@ -557,13 +557,16 @@ export function App() {
               type="button"
               onClick={() => setTab('study')}
               aria-label="1point5acres home"
-              className="inline-flex shrink-0 items-center rounded-xl transition hover:opacity-90"
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl transition hover:opacity-90 sm:gap-2.5"
             >
               <img
                 src="/favicon.svg"
                 alt="1point5acres logo"
                 className="h-8 w-8 rounded-xl shadow-xs sm:h-9 sm:w-9"
               />
+              <span className="text-sm font-semibold tracking-tight text-stone-900 sm:text-base">
+                1point5acres
+              </span>
             </button>
 
             <div className="flex items-center gap-2 sm:hidden">
