@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Sparkles, User as UserIcon } from 'lucide-react';
+import { BarChart3, BookOpen, CloudOff, Flame, Layers, Sparkles, User as UserIcon } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from './lib/db';
 import { buildStudySnapshot, formatShareSummary } from './lib/queue';
 import { createInitialProgress, gradeCard, previewRatings } from './lib/scheduler';
@@ -653,11 +653,8 @@ export function App() {
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <EyeOff className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
-                <span>Known</span>
-                <span className="rounded-full bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
-                  {snapshot.knownCount}
-                </span>
+                <Layers className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
+                <span>Chars</span>
               </button>
 
               <button
