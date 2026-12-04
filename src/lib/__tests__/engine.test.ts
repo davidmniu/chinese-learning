@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import charactersData from '../../../public/data/characters.json';
 import { HeritageMandarinDB, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from '../db';
-import { buildStudySnapshot, computeBacklogThrottle, computeStudyStreak } from '../queue';
+import { buildStudySnapshot, computeBacklogThrottle, computeStudyStreak, formatShareSummary } from '../queue';
 import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
 import { mergeProgressRecords, mergeReviewLogs } from '../sync';
 import { getPracticePrompt } from '../prompts';
@@ -286,6 +286,7 @@ describe('Dexie persistence & sync merge', () => {
       makeLog('5', '2026-12-04T20:00:00'),
     ];
     expect(computeStudyStreak(logsPending, now)).toEqual({
+      totalStudyDays: 5,
       currentStreak: 2,
       longestStreak: 3,
       reviewedToday: false,
@@ -294,6 +295,7 @@ describe('Dexie persistence & sync merge', () => {
     // Adding a review today extends current streak to 3 and sets reviewedToday = true
     const logsDoneToday = [...logsPending, makeLog('6', '2026-12-05T08:30:00')];
     expect(computeStudyStreak(logsDoneToday, now)).toEqual({
+      totalStudyDays: 6,
       currentStreak: 3,
       longestStreak: 3,
       reviewedToday: true,
@@ -301,9 +303,20 @@ describe('Dexie persistence & sync merge', () => {
 
     // Gap before today + yesterday resets current streak to 0
     expect(computeStudyStreak([makeLog('7', '2026-12-01T10:00:00')], now)).toEqual({
+      totalStudyDays: 1,
       currentStreak: 0,
       longestStreak: 1,
       reviewedToday: false,
     });
+  });
+
+  it('formats shareable progress summary without URL', () => {
+    const text = formatShareSummary(
+      { totalStudyDays: 18, currentStreak: 12, seenTotal: 245, masteredTotal: 190 },
+      1500
+    );
+    expect(text).toBe(
+      '1point5acres · 📅 18d · 🔥 12d\nSeen: 245 / 1,500\nMastered: 190 / 1,500'
+    );
   });
 });

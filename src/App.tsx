@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Info, User as UserIcon } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
-import { buildStudySnapshot } from './lib/queue';
+import { buildStudySnapshot, formatShareSummary } from './lib/queue';
 import { gradeCard, previewRatings } from './lib/scheduler';
 import { getUserProfile, isSupabaseConfigured, supabase, type AuthUser } from './lib/supabase';
 import { flushSyncOutbox, hydrateAndSyncWithCloud, type SyncStatus } from './lib/sync';
@@ -618,6 +618,7 @@ export function App() {
                   completedToday={snapshot.completedToday}
                   dailyNewCap={snapshot.effectiveNewCap}
                   throttleReason={snapshot.throttleReason}
+                  shareText={formatShareSummary(snapshot, cards.length)}
                   shortcutsDisabled={authModalOpen}
                   onReveal={() => setRevealed(true)}
                   onGrade={(r) => void handleGrade(r)}

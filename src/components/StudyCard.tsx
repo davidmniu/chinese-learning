@@ -5,6 +5,7 @@ import type { QueueItem } from '../lib/queue';
 import type { RatingPreview } from '../lib/scheduler';
 import { getPracticePrompt } from '../lib/prompts';
 import { HighlightedWord } from './HighlightedWord';
+import { ShareProgressButton } from './ShareProgressButton';
 
 interface StudyCardProps {
   item: QueueItem | null;
@@ -13,6 +14,7 @@ interface StudyCardProps {
   completedToday: number;
   dailyNewCap: number;
   throttleReason: 'none' | 'downshifted' | 'paused';
+  shareText: string;
   shortcutsDisabled?: boolean;
   onReveal: () => void;
   onGrade: (rating: 1 | 2) => void;
@@ -27,6 +29,7 @@ export function StudyCard({
   completedToday,
   dailyNewCap,
   throttleReason,
+  shareText,
   shortcutsDisabled = false,
   onReveal,
   onGrade,
@@ -93,7 +96,12 @@ export function StudyCard({
             ? ' New cards are temporarily paused while clearing your review backlog.'
             : ` Daily new card limit is set to ${dailyNewCap}/day.`}
         </p>
-        <div className="mt-6 flex justify-center gap-3">
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <ShareProgressButton
+            shareText={shareText}
+            label="Share Progress"
+            variant="solid"
+          />
           <button
             type="button"
             onClick={onOpenDashboard}

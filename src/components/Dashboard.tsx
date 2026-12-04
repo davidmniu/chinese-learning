@@ -1,5 +1,6 @@
 import { AlertCircle, Flame, RotateCcw, Target, TrendingUp } from 'lucide-react';
-import type { StudySnapshot } from '../lib/queue';
+import { formatShareSummary, type StudySnapshot } from '../lib/queue';
+import { ShareProgressButton } from './ShareProgressButton';
 
 interface DashboardProps {
   snapshot: StudySnapshot;
@@ -109,11 +110,18 @@ export function Dashboard({
             </div>
           </div>
 
-          <div className="text-right">
-            <span className="text-2xl font-bold text-stone-900">
-              {snapshot.masteredTotal}
-            </span>
-            <span className="text-sm text-stone-500"> / {target90DayTotal}</span>
+          <div className="flex items-center gap-3">
+            <ShareProgressButton
+              shareText={formatShareSummary(snapshot, totalPoolSize)}
+              label="Share"
+              variant="compact"
+            />
+            <div className="text-right">
+              <span className="text-2xl font-bold text-stone-900">
+                {snapshot.masteredTotal}
+              </span>
+              <span className="text-sm text-stone-500"> / {target90DayTotal}</span>
+            </div>
           </div>
         </div>
 

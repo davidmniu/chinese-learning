@@ -76,12 +76,28 @@ export interface StudySnapshot {
   knownCount: number;
   masteredTotal: number;
   learningCount: number;
+  seenTotal: number;
   retention30d: number | null;
   forecast7d: ForecastBucket[];
   dayNumber: number;
+  totalStudyDays: number;
   currentStreak: number;
   longestStreak: number;
   reviewedToday: boolean;
+}
+
+export function formatShareSummary(
+  snapshot: Pick<
+    StudySnapshot,
+    'totalStudyDays' | 'currentStreak' | 'seenTotal' | 'masteredTotal'
+  >,
+  totalPoolSize: number
+): string {
+  return [
+    `1point5acres · 📅 ${snapshot.totalStudyDays}d · 🔥 ${snapshot.currentStreak}d`,
+    `Seen: ${snapshot.seenTotal.toLocaleString('en-US')} / ${totalPoolSize.toLocaleString('en-US')}`,
+    `Mastered: ${snapshot.masteredTotal.toLocaleString('en-US')} / ${totalPoolSize.toLocaleString('en-US')}`,
+  ].join('\n');
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,14 +119,19 @@ function stepLocalDayKey(dayKey: string, deltaDays: number): string {
 export function computeStudyStreak(
   logs: ReviewLog[],
   nowMs: number = Date.now()
-): { currentStreak: number; longestStreak: number; reviewedToday: boolean } {
+): {
+  totalStudyDays: number;
+  currentStreak: number;
+  longestStreak: number;
+  reviewedToday: boolean;
+} {
   const activeDays = new Set<string>();
   for (const log of logs) {
     activeDays.add(toLocalDayKey(log.review_timestamp));
   }
 
   if (activeDays.size === 0) {
-    return { currentStreak: 0, longestStreak: 0, reviewedToday: false };
+    return { totalStudyDays: 0, currentStreak: 0, longestStreak: 0, reviewedToday: false };
   }
 
   const todayKey = toLocalDayKey(nowMs);
@@ -141,7 +162,12 @@ export function computeStudyStreak(
     prevDay = day;
   }
 
-  return { currentStreak, longestStreak, reviewedToday };
+  return {
+    totalStudyDays: activeDays.size,
+    currentStreak,
+    longestStreak,
+    reviewedToday,
+  };
 }
 
 export function buildStudySnapshot(
@@ -279,9 +305,11 @@ export function buildStudySnapshot(
     knownCount,
     masteredTotal: maturedCount + knownCount,
     learningCount,
+    seenTotal: learningCount + maturedCount + knownCount,
     retention30d,
     forecast7d,
     dayNumber,
+    totalStudyDays: streak.totalStudyDays,
     currentStreak: streak.currentStreak,
     longestStreak: streak.longestStreak,
     reviewedToday: streak.reviewedToday,
