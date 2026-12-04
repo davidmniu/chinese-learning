@@ -248,10 +248,15 @@ export function Dashboard({
                 onChange={(e) => onChangeDailyNewCap(Number(e.target.value))}
                 className="mt-2 w-full accent-stone-900"
               />
-              <div className="mt-1 flex justify-between text-[10px] text-stone-400">
-                <span>5</span>
-                <span>15</span>
-                <span>30</span>
+              <div className="relative mt-1 h-4 text-[10px] text-stone-400">
+                <span className="absolute left-0">5</span>
+                <span
+                  className="absolute -translate-x-1/2"
+                  style={{ left: 'calc(40% + 2px)' }}
+                >
+                  15
+                </span>
+                <span className="absolute right-0">30</span>
               </div>
             </div>
           </div>
