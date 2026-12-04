@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Info, User as UserIcon } from 'lucide-react';
+import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Sparkles, User as UserIcon } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
 import { buildStudySnapshot, formatShareSummary } from './lib/queue';
 import { gradeCard, previewRatings } from './lib/scheduler';
@@ -14,8 +14,9 @@ import { UndoToast } from './components/UndoToast';
 import { AuthModal } from './components/AuthModal';
 import { UserAvatar } from './components/UserAvatar';
 import { About } from './components/About';
+import { FunTab } from './components/FunTab';
 
-type TabView = 'study' | 'dashboard' | 'known' | 'about';
+type TabView = 'study' | 'dashboard' | 'known' | 'fun' | 'about';
 
 interface UndoState {
   cardId: string;
@@ -522,15 +523,15 @@ export function App() {
 
               <button
                 type="button"
-                onClick={() => setTab('about')}
+                onClick={() => setTab('fun')}
                 className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-medium transition sm:gap-1.5 sm:px-3 ${
-                  tab === 'about'
+                  tab === 'fun'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                <Info className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
-                <span>About</span>
+                <Sparkles className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
+                <span>Fun</span>
               </button>
             </nav>
 
@@ -648,6 +649,10 @@ export function App() {
               />
             )}
 
+            {tab === 'fun' && (
+              <FunTab cards={cards} shortcutsDisabled={authModalOpen} />
+            )}
+
             {tab === 'about' && (
               <About onStartStudying={() => setTab('study')} />
             )}
@@ -656,8 +661,21 @@ export function App() {
       </main>
 
       <footer className="border-t border-stone-200/70 bg-stone-50 py-4 text-center text-xs text-stone-400">
-        <div className="mx-auto flex max-w-4xl items-center justify-center gap-4 px-4">
+        <div className="mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4">
           <span>1point5acres</span>
+          <span>·</span>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('about');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`transition hover:text-stone-700 ${
+              tab === 'about' ? 'font-medium text-stone-700' : ''
+            }`}
+          >
+            About
+          </button>
           <span>·</span>
           <a href="/privacy.html" className="transition hover:text-stone-700">
             Privacy Policy

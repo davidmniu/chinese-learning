@@ -8,6 +8,13 @@ import { mergeProgressRecords, mergeReviewLogs } from '../sync';
 import { getPracticePrompt } from '../prompts';
 import { getUserProfile, type AuthUser } from '../supabase';
 import { evaluateSwipe } from '../../components/SwipeableCard';
+import { RADICAL_DECK } from '../../data/radicals';
+import {
+  RADICAL_STORAGE_KEY,
+  createDefaultRadicalState,
+  loadPersistedRadicalState,
+  savePersistedRadicalState,
+} from '../radicalSession';
 import type { CardProgress, CharacterCard, ReviewLog, UserSettings } from '../../types';
 
 const CHARACTER_CARDS = charactersData as CharacterCard[];
@@ -328,5 +335,56 @@ describe('Dexie persistence & sync merge', () => {
     expect(evaluateSwipe(-40, -0.6)).toBe('left');
     expect(evaluateSwipe(20, 0.9)).toBeNull();
     expect(evaluateSwipe(50, 0.1)).toBeNull();
+  });
+
+  it('has unique valid radicals matching all corpus radicals', () => {
+    const seen = new Set<string>();
+    const corpusRadicals = new Set(CHARACTER_CARDS.map((c) => c.components.radical));
+    expect(RADICAL_DECK.length).toBe(corpusRadicals.size);
+    for (const entry of RADICAL_DECK) {
+      expect(seen.has(entry.radical)).toBe(false);
+      seen.add(entry.radical);
+      expect(entry.zhName.length).toBeGreaterThan(0);
+      expect(entry.pinyin.length).toBeGreaterThan(0);
+      expect(entry.meaning.length).toBeGreaterThan(0);
+      expect(entry.charCount).toBeGreaterThan(0);
+      expect(corpusRadicals.has(entry.radical)).toBe(true);
+    }
+  });
+
+  it('persists radical flashcard mode and per-mode queue progress cleanly', () => {
+    const store = new Map<string, string>();
+    const memoryStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+
+    const initial = loadPersistedRadicalState(memoryStorage);
+    expect(initial.deckMode).toBe('top60');
+    expect(initial.sessions.top60.queue.length).toBe(60);
+    expect(initial.sessions.all.queue.length).toBe(RADICAL_DECK.length);
+
+    const updated = createDefaultRadicalState();
+    updated.deckMode = 'all';
+    updated.sessions.top60 = {
+      queue: initial.sessions.top60.queue.slice(3),
+      gotItCount: 3,
+      passCount: 4,
+    };
+    savePersistedRadicalState(updated, memoryStorage);
+
+    const reloaded = loadPersistedRadicalState(memoryStorage);
+    expect(reloaded.deckMode).toBe('all');
+    expect(reloaded.sessions.top60.gotItCount).toBe(3);
+    expect(reloaded.sessions.top60.passCount).toBe(4);
+    expect(reloaded.sessions.top60.queue.length).toBe(57);
+
+    // Falls back gracefully on corrupted JSON
+    memoryStorage.setItem(RADICAL_STORAGE_KEY, '{bad json');
+    const recovered = loadPersistedRadicalState(memoryStorage);
+    expect(recovered.deckMode).toBe('top60');
+    expect(recovered.sessions.top60.queue.length).toBe(60);
   });
 });
