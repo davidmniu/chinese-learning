@@ -10,6 +10,8 @@ import type {
 export class HeritageMandarinDB extends Dexie {
   card_progress!: Table<CardProgress, string>;
   review_logs!: Table<ReviewLog, string>;
+  radical_progress!: Table<CardProgress, string>;
+  radical_logs!: Table<ReviewLog, string>;
   settings!: Table<UserSettings, 'default'>;
   sync_outbox!: Table<SyncOutboxItem, string>;
 
@@ -23,6 +25,14 @@ export class HeritageMandarinDB extends Dexie {
     this.version(2).stores({
       card_progress: 'card_id, status, due_timestamp, known_timestamp',
       review_logs: 'id, card_id, review_timestamp, rating',
+      settings: 'id',
+      sync_outbox: 'key, table_name, op, created_at',
+    });
+    this.version(3).stores({
+      card_progress: 'card_id, status, due_timestamp, known_timestamp',
+      review_logs: 'id, card_id, review_timestamp, rating',
+      radical_progress: 'card_id, status, due_timestamp, known_timestamp',
+      radical_logs: 'id, card_id, review_timestamp, rating',
       settings: 'id',
       sync_outbox: 'key, table_name, op, created_at',
     });
@@ -42,11 +52,17 @@ export async function ensureDefaultSettings(
 ): Promise<UserSettings> {
   const existing = await database.settings.get('default');
   if (existing) {
+    if (existing.radical_daily_new_cap === undefined) {
+      const updated: UserSettings = { ...existing, radical_daily_new_cap: 5 };
+      await database.settings.put(updated);
+      return updated;
+    }
     return existing;
   }
   const initial: UserSettings = {
     id: 'default',
     daily_new_cap: 15,
+    radical_daily_new_cap: 5,
     throttle_paused: false,
     start_date_timestamp: getStartOfLocalDay(),
   };

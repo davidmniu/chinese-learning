@@ -34,6 +34,7 @@ interface RemoteReviewLogRow {
 interface RemoteSettingsRow {
   user_id: string;
   daily_new_cap: number;
+  radical_daily_new_cap?: number;
   throttle_paused: boolean;
   start_date_timestamp: number;
 }
@@ -159,7 +160,10 @@ function fromRemoteLog(r: RemoteReviewLogRow): ReviewLog {
   };
 }
 
-async function fetchAllRemoteLogs(userId: string): Promise<ReviewLog[]> {
+async function fetchAllRemoteLogs(
+  tableName: 'review_logs' | 'radical_logs',
+  userId: string
+): Promise<ReviewLog[]> {
   if (!supabase) return [];
   const pageSize = 1000;
   const results: ReviewLog[] = [];
@@ -167,7 +171,7 @@ async function fetchAllRemoteLogs(userId: string): Promise<ReviewLog[]> {
 
   while (true) {
     const { data, error } = await supabase
-      .from('review_logs')
+      .from(tableName)
       .select('*')
       .eq('user_id', userId)
       .order('review_timestamp', { ascending: true })
@@ -183,6 +187,58 @@ async function fetchAllRemoteLogs(userId: string): Promise<ReviewLog[]> {
   return results;
 }
 
+async function flushProgressBatch(
+  tableName: 'card_progress' | 'radical_progress',
+  userId: string,
+  upserts: RemoteCardProgressRow[],
+  deletes: string[]
+): Promise<void> {
+  if (!supabase) return;
+  if (upserts.length > 0) {
+    const { error } = await supabase
+      .from(tableName)
+      .upsert(upserts, { onConflict: 'user_id,card_id' });
+    if (error) throw error;
+  }
+  if (deletes.length > 0) {
+    const { error } = await supabase
+      .from(tableName)
+      .delete()
+      .eq('user_id', userId)
+      .in('card_id', deletes);
+    if (error) throw error;
+  }
+}
+
+async function flushLogBatch(
+  tableName: 'review_logs' | 'radical_logs',
+  upserts: RemoteReviewLogRow[]
+): Promise<void> {
+  if (!supabase || upserts.length === 0) return;
+  for (let i = 0; i < upserts.length; i += 500) {
+    const chunk = upserts.slice(i, i + 500);
+    const { error } = await supabase
+      .from(tableName)
+      .upsert(chunk, { onConflict: 'id' });
+    if (error) throw error;
+  }
+}
+
+export async function pruneFlushedOutboxItems(
+  processedItems: Array<{ key: string; created_at: number }>,
+  database: HeritageMandarinDB = db
+): Promise<void> {
+  if (processedItems.length === 0) return;
+  await database.transaction('rw', database.sync_outbox, async () => {
+    for (const item of processedItems) {
+      const latest = await database.sync_outbox.get(item.key);
+      if (latest && latest.created_at <= item.created_at) {
+        await database.sync_outbox.delete(item.key);
+      }
+    }
+  });
+}
+
 export async function flushSyncOutbox(
   userId: string,
   database: HeritageMandarinDB = db
@@ -193,9 +249,12 @@ export async function flushSyncOutbox(
 
   const progressUpserts: RemoteCardProgressRow[] = [];
   const progressDeletes: string[] = [];
+  const radicalProgressUpserts: RemoteCardProgressRow[] = [];
+  const radicalProgressDeletes: string[] = [];
   const logUpserts: RemoteReviewLogRow[] = [];
+  const radicalLogUpserts: RemoteReviewLogRow[] = [];
   let pushSettings = false;
-  const processedKeys: string[] = [];
+  const processedItems: Array<{ key: string; created_at: number }> = [];
 
   for (const item of items) {
     if (item.table_name === 'card_progress') {
@@ -207,50 +266,51 @@ export async function flushSyncOutbox(
           progressUpserts.push(toRemoteProgress(userId, record));
         }
       }
-      processedKeys.push(item.key);
+      processedItems.push({ key: item.key, created_at: item.created_at });
+    } else if (item.table_name === 'radical_progress') {
+      if (item.op === 'delete') {
+        radicalProgressDeletes.push(item.record_id);
+      } else {
+        const record = await database.radical_progress.get(item.record_id);
+        if (record) {
+          radicalProgressUpserts.push(toRemoteProgress(userId, record));
+        }
+      }
+      processedItems.push({ key: item.key, created_at: item.created_at });
     } else if (item.table_name === 'review_logs' && item.op === 'upsert') {
       const log = await database.review_logs.get(item.record_id);
       if (log) {
         logUpserts.push(toRemoteLog(userId, log));
       }
-      processedKeys.push(item.key);
+      processedItems.push({ key: item.key, created_at: item.created_at });
+    } else if (item.table_name === 'radical_logs' && item.op === 'upsert') {
+      const log = await database.radical_logs.get(item.record_id);
+      if (log) {
+        radicalLogUpserts.push(toRemoteLog(userId, log));
+      }
+      processedItems.push({ key: item.key, created_at: item.created_at });
     } else if (item.table_name === 'user_settings' && item.op === 'upsert') {
       pushSettings = true;
-      processedKeys.push(item.key);
+      processedItems.push({ key: item.key, created_at: item.created_at });
     }
   }
 
-  if (progressUpserts.length > 0) {
-    const { error } = await supabase
-      .from('card_progress')
-      .upsert(progressUpserts, { onConflict: 'user_id,card_id' });
-    if (error) throw error;
-  }
-
-  if (progressDeletes.length > 0) {
-    const { error } = await supabase
-      .from('card_progress')
-      .delete()
-      .eq('user_id', userId)
-      .in('card_id', progressDeletes);
-    if (error) throw error;
-  }
-
-  if (logUpserts.length > 0) {
-    for (let i = 0; i < logUpserts.length; i += 500) {
-      const chunk = logUpserts.slice(i, i + 500);
-      const { error } = await supabase
-        .from('review_logs')
-        .upsert(chunk, { onConflict: 'id' });
-      if (error) throw error;
-    }
-  }
+  await flushProgressBatch('card_progress', userId, progressUpserts, progressDeletes);
+  await flushProgressBatch(
+    'radical_progress',
+    userId,
+    radicalProgressUpserts,
+    radicalProgressDeletes
+  );
+  await flushLogBatch('review_logs', logUpserts);
+  await flushLogBatch('radical_logs', radicalLogUpserts);
 
   if (pushSettings) {
     const settings = await ensureDefaultSettings(database);
     const row: RemoteSettingsRow = {
       user_id: userId,
       daily_new_cap: settings.daily_new_cap,
+      radical_daily_new_cap: settings.radical_daily_new_cap ?? 5,
       throttle_paused: settings.throttle_paused,
       start_date_timestamp: settings.start_date_timestamp,
     };
@@ -260,8 +320,8 @@ export async function flushSyncOutbox(
     if (error) throw error;
   }
 
-  await database.sync_outbox.bulkDelete(processedKeys);
-  return processedKeys.length;
+  await pruneFlushedOutboxItems(processedItems, database);
+  return processedItems.length;
 }
 
 export async function hydrateAndSyncWithCloud(
@@ -273,44 +333,68 @@ export async function hydrateAndSyncWithCloud(
   // Flush any pending local deletions/updates first so deleted local state isn't resurrected
   await flushSyncOutbox(userId, database);
 
-  // Pull remote state
-  const { data: remoteProgressData, error: progressErr } = await supabase
-    .from('card_progress')
-    .select('*')
-    .eq('user_id', userId);
+  // Pull remote state for characters and radicals
+  const [
+    { data: remoteProgressData, error: progressErr },
+    { data: remoteRadicalProgressData, error: radicalProgressErr },
+    remoteLogs,
+    remoteRadicalLogs,
+    { data: remoteSettingsData, error: settingsErr },
+  ] = await Promise.all([
+    supabase.from('card_progress').select('*').eq('user_id', userId),
+    supabase.from('radical_progress').select('*').eq('user_id', userId),
+    fetchAllRemoteLogs('review_logs', userId),
+    fetchAllRemoteLogs('radical_logs', userId),
+    supabase.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
+  ]);
+
   if (progressErr) throw progressErr;
+  if (radicalProgressErr) throw radicalProgressErr;
+  if (settingsErr) throw settingsErr;
 
   const remoteProgress = ((remoteProgressData ?? []) as RemoteCardProgressRow[]).map(
     fromRemoteProgress
   );
-  const remoteLogs = await fetchAllRemoteLogs(userId);
-
-  const { data: remoteSettingsData, error: settingsErr } = await supabase
-    .from('user_settings')
-    .select('*')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (settingsErr) throw settingsErr;
+  const remoteRadicalProgress = (
+    (remoteRadicalProgressData ?? []) as RemoteCardProgressRow[]
+  ).map(fromRemoteProgress);
 
   const localProgress = await database.card_progress.toArray();
   const localLogs = await database.review_logs.toArray();
+  const localRadicalProgress = await database.radical_progress.toArray();
+  const localRadicalLogs = await database.radical_logs.toArray();
   const localSettings = await ensureDefaultSettings(database);
 
   const progressMerge = mergeProgressRecords(localProgress, remoteProgress);
   const logsMerge = mergeReviewLogs(localLogs, remoteLogs);
+  const radicalProgressMerge = mergeProgressRecords(
+    localRadicalProgress,
+    remoteRadicalProgress
+  );
+  const radicalLogsMerge = mergeReviewLogs(localRadicalLogs, remoteRadicalLogs);
 
   await database.transaction(
     'rw',
-    database.card_progress,
-    database.review_logs,
-    database.settings,
-    database.sync_outbox,
+    [
+      database.card_progress,
+      database.review_logs,
+      database.radical_progress,
+      database.radical_logs,
+      database.settings,
+      database.sync_outbox,
+    ],
     async () => {
       if (progressMerge.toWriteLocal.length > 0) {
         await database.card_progress.bulkPut(progressMerge.toWriteLocal);
       }
       if (logsMerge.toWriteLocal.length > 0) {
         await database.review_logs.bulkPut(logsMerge.toWriteLocal);
+      }
+      if (radicalProgressMerge.toWriteLocal.length > 0) {
+        await database.radical_progress.bulkPut(radicalProgressMerge.toWriteLocal);
+      }
+      if (radicalLogsMerge.toWriteLocal.length > 0) {
+        await database.radical_logs.bulkPut(radicalLogsMerge.toWriteLocal);
       }
 
       if (remoteSettingsData) {
@@ -319,6 +403,10 @@ export async function hydrateAndSyncWithCloud(
           id: 'default',
           daily_new_cap:
             localLogs.length === 0 ? rs.daily_new_cap : localSettings.daily_new_cap,
+          radical_daily_new_cap:
+            localRadicalLogs.length === 0
+              ? (rs.radical_daily_new_cap ?? 5)
+              : (localSettings.radical_daily_new_cap ?? 5),
           throttle_paused:
             localLogs.length === 0 ? rs.throttle_paused : localSettings.throttle_paused,
           start_date_timestamp: Math.min(
@@ -346,6 +434,24 @@ export async function hydrateAndSyncWithCloud(
         outboxBatch.push({
           key: `review_logs:${l.id}`,
           table_name: 'review_logs',
+          record_id: l.id,
+          op: 'upsert',
+          created_at: now,
+        });
+      }
+      for (const p of radicalProgressMerge.toPushRemote) {
+        outboxBatch.push({
+          key: `radical_progress:${p.card_id}`,
+          table_name: 'radical_progress',
+          record_id: p.card_id,
+          op: 'upsert',
+          created_at: now,
+        });
+      }
+      for (const l of radicalLogsMerge.toPushRemote) {
+        outboxBatch.push({
+          key: `radical_logs:${l.id}`,
+          table_name: 'radical_logs',
           record_id: l.id,
           op: 'upsert',
           created_at: now,

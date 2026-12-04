@@ -64,11 +64,17 @@ export interface ReviewLog {
 export interface UserSettings {
   id: 'default';
   daily_new_cap: number; // default 15 (target 12-17/day)
+  radical_daily_new_cap?: number; // default 5
   throttle_paused: boolean; // hysteresis flag for >80 until <30
   start_date_timestamp: number;
 }
 
-export type SyncTableName = 'card_progress' | 'review_logs' | 'user_settings';
+export type SyncTableName =
+  | 'card_progress'
+  | 'review_logs'
+  | 'user_settings'
+  | 'radical_progress'
+  | 'radical_logs';
 
 export interface SyncOutboxItem {
   key: string; // "<table_name>:<record_id>" for coalescing updates

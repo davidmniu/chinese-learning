@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BarChart3, BookOpen, CloudOff, EyeOff, Flame, Sparkles, User as UserIcon } from 'lucide-react';
-import { db, enqueueSyncOp, ensureDefaultSettings } from './lib/db';
+import { db, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from './lib/db';
 import { buildStudySnapshot, formatShareSummary } from './lib/queue';
-import { gradeCard, previewRatings } from './lib/scheduler';
+import { createInitialProgress, gradeCard, previewRatings } from './lib/scheduler';
 import { getUserProfile, isSupabaseConfigured, supabase, type AuthUser } from './lib/supabase';
 import { flushSyncOutbox, hydrateAndSyncWithCloud, type SyncStatus } from './lib/sync';
 import type { CardProgress, CharacterCard, UserSettings } from './types';
@@ -42,6 +42,8 @@ export function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncingRef = useRef(false);
+  const pendingSyncRef = useRef(false);
+  const settingsWriteChainRef = useRef<Promise<void>>(Promise.resolve());
   const userRef = useRef<AuthUser | null>(null);
   const hydratedUserIdRef = useRef<string | null>(null);
 
@@ -79,6 +81,8 @@ export function App() {
 
   const progressList = useLiveQuery(() => db.card_progress.toArray(), []) ?? [];
   const reviewLogs = useLiveQuery(() => db.review_logs.toArray(), []) ?? [];
+  const radicalProgressList = useLiveQuery(() => db.radical_progress.toArray(), []) ?? [];
+  const radicalLogs = useLiveQuery(() => db.radical_logs.toArray(), []) ?? [];
   const settingsRecord = useLiveQuery(() => db.settings.get('default'), []);
   const pendingOutboxCount = useLiveQuery(() => db.sync_outbox.count(), []) ?? 0;
 
@@ -89,7 +93,10 @@ export function App() {
         setSyncStatus('offline');
         return;
       }
-      if (syncingRef.current) return;
+      if (syncingRef.current) {
+        pendingSyncRef.current = true;
+        return;
+      }
       syncingRef.current = true;
       setSyncStatus('syncing');
       setSyncError(null);
@@ -106,6 +113,10 @@ export function App() {
         setSyncError(err instanceof Error ? err.message : 'Cloud sync failed');
       } finally {
         syncingRef.current = false;
+        if (pendingSyncRef.current) {
+          pendingSyncRef.current = false;
+          void runCloudSync(userRef.current, false);
+        }
       }
     },
     []
@@ -163,6 +174,7 @@ export function App() {
   const settings: UserSettings = settingsRecord ?? {
     id: 'default',
     daily_new_cap: 15,
+    radical_daily_new_cap: 5,
     throttle_paused: false,
     start_date_timestamp: nowMs,
   };
@@ -335,25 +347,36 @@ export function App() {
     [runCloudSync, user]
   );
 
-  const handleChangeDailyNewCap = useCallback(
-    async (cap: number) => {
-      await db.transaction('rw', db.settings, db.sync_outbox, async () => {
-        await db.settings.update('default', { daily_new_cap: cap });
-        await enqueueSyncOp('user_settings', 'default', 'upsert');
+  const updateUserSettings = useCallback(
+    (patch: Partial<Pick<UserSettings, 'daily_new_cap' | 'radical_daily_new_cap'>>) => {
+      settingsWriteChainRef.current = settingsWriteChainRef.current.then(async () => {
+        await db.transaction('rw', db.settings, db.sync_outbox, async () => {
+          const current = await ensureDefaultSettings();
+          await db.settings.put({ ...current, ...patch });
+          await enqueueSyncOp('user_settings', 'default', 'upsert');
+        });
+        setNowMs(Date.now());
+        void runCloudSync(userRef.current);
       });
-      setNowMs(Date.now());
-      void runCloudSync(user);
+      return settingsWriteChainRef.current;
     },
-    [runCloudSync, user]
+    [runCloudSync]
+  );
+
+  const handleChangeDailyNewCap = useCallback(
+    (cap: number) => updateUserSettings({ daily_new_cap: cap }),
+    [updateUserSettings]
   );
 
   const handleResetProgress = useCallback(async () => {
     const promptMsg = user
-      ? 'Reset all FSRS progress and review logs locally and in your cloud account?'
-      : 'Reset all local FSRS progress and review logs?';
+      ? 'Reset all character FSRS progress and review logs locally and in your cloud account?'
+      : 'Reset all local character FSRS progress and review logs?';
     if (!window.confirm(promptMsg)) {
       return;
     }
+    const currentSettings = await ensureDefaultSettings();
+    const preservedRadicalCap = currentSettings.radical_daily_new_cap ?? 5;
     await db.transaction(
       'rw',
       db.card_progress,
@@ -363,21 +386,134 @@ export function App() {
       async () => {
         await db.card_progress.clear();
         await db.review_logs.clear();
-        await db.settings.clear();
-        await db.sync_outbox.clear();
+        await db.settings.put({
+          id: 'default',
+          daily_new_cap: 15,
+          radical_daily_new_cap: preservedRadicalCap,
+          throttle_paused: false,
+          start_date_timestamp: getStartOfLocalDay(),
+        });
+        await db.sync_outbox
+          .where('table_name')
+          .anyOf('card_progress', 'review_logs', 'user_settings')
+          .delete();
+        await enqueueSyncOp('user_settings', 'default', 'upsert');
       }
     );
-    await ensureDefaultSettings();
     if (supabase && user) {
       await supabase.from('card_progress').delete().eq('user_id', user.id);
       await supabase.from('review_logs').delete().eq('user_id', user.id);
-      await supabase.from('user_settings').delete().eq('user_id', user.id);
+      await flushSyncOutbox(user.id);
       setLastSyncedAt(Date.now());
     }
     setRevealed(false);
     setNowMs(Date.now());
     clearUndoToast();
   }, [clearUndoToast, user]);
+
+  const handleGradeRadical = useCallback(
+    async (radical: string, rating: 1 | 2) => {
+      const existing = await db.radical_progress.get(radical);
+      const now = new Date();
+      const { nextProgress, log } = gradeCard(radical, existing, rating, now);
+
+      await db.transaction(
+        'rw',
+        db.radical_progress,
+        db.radical_logs,
+        db.sync_outbox,
+        async () => {
+          await db.radical_progress.put(nextProgress);
+          await db.radical_logs.put(log);
+          await enqueueSyncOp('radical_progress', radical, 'upsert');
+          await enqueueSyncOp('radical_logs', log.id, 'upsert');
+        }
+      );
+
+      setNowMs(now.getTime());
+      void runCloudSync(user);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleMarkRadicalKnown = useCallback(
+    async (radical: string): Promise<void> => {
+      const existing = await db.radical_progress.get(radical);
+      const now = Date.now();
+      const updated: CardProgress = {
+        ...(existing ?? createInitialProgress(radical, now)),
+        status: 'known',
+        known_timestamp: now,
+      };
+
+      await db.transaction('rw', db.radical_progress, db.sync_outbox, async () => {
+        await db.radical_progress.put(updated);
+        await enqueueSyncOp('radical_progress', radical, 'upsert');
+      });
+
+      setNowMs(now);
+      void runCloudSync(user);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleRestoreRadical = useCallback(
+    async (radical: string) => {
+      const existing = await db.radical_progress.get(radical);
+      if (!existing) return;
+      await db.transaction('rw', db.radical_progress, db.sync_outbox, async () => {
+        if (existing.reps > 0) {
+          await db.radical_progress.put({
+            ...existing,
+            status: existing.stability > 0 ? 'review' : 'learning',
+            known_timestamp: null,
+            due_timestamp: Date.now(),
+          });
+          await enqueueSyncOp('radical_progress', radical, 'upsert');
+        } else {
+          await db.radical_progress.delete(radical);
+          await enqueueSyncOp('radical_progress', radical, 'delete');
+        }
+      });
+      setNowMs(Date.now());
+      void runCloudSync(user);
+    },
+    [runCloudSync, user]
+  );
+
+  const handleChangeRadicalDailyNewCap = useCallback(
+    (cap: number) => updateUserSettings({ radical_daily_new_cap: cap }),
+    [updateUserSettings]
+  );
+
+  const handleResetRadicals = useCallback(async () => {
+    const promptMsg = user
+      ? 'Reset all radical spaced repetition progress locally and in your cloud account?'
+      : 'Reset all local radical spaced repetition progress?';
+    if (!window.confirm(promptMsg)) {
+      return;
+    }
+    await db.transaction(
+      'rw',
+      db.radical_progress,
+      db.radical_logs,
+      db.sync_outbox,
+      async () => {
+        await db.radical_progress.clear();
+        await db.radical_logs.clear();
+        await db.sync_outbox
+          .where('table_name')
+          .anyOf('radical_progress', 'radical_logs')
+          .delete();
+      }
+    );
+    if (supabase && user) {
+      await supabase.from('radical_progress').delete().eq('user_id', user.id);
+      await supabase.from('radical_logs').delete().eq('user_id', user.id);
+      setLastSyncedAt(Date.now());
+    }
+    setNowMs(Date.now());
+  }, [user]);
 
   const streakBadge = user ? (
     <button
@@ -650,7 +786,19 @@ export function App() {
             )}
 
             {tab === 'fun' && (
-              <FunTab cards={cards} shortcutsDisabled={authModalOpen} />
+              <FunTab
+                cards={cards}
+                radicalProgressList={radicalProgressList}
+                radicalLogs={radicalLogs}
+                dailyNewCap={settings.radical_daily_new_cap ?? 5}
+                nowMs={nowMs}
+                shortcutsDisabled={authModalOpen}
+                onGrade={handleGradeRadical}
+                onMarkKnown={handleMarkRadicalKnown}
+                onRestore={handleRestoreRadical}
+                onChangeDailyNewCap={handleChangeRadicalDailyNewCap}
+                onReset={handleResetRadicals}
+              />
             )}
 
             {tab === 'about' && (

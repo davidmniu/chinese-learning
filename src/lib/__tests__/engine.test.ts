@@ -4,17 +4,11 @@ import charactersData from '../../../public/data/characters.json';
 import { HeritageMandarinDB, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from '../db';
 import { buildStudySnapshot, computeBacklogThrottle, computeStudyStreak, formatShareSummary } from '../queue';
 import { createInitialProgress, gradeCard, previewRatings } from '../scheduler';
-import { mergeProgressRecords, mergeReviewLogs } from '../sync';
+import { mergeProgressRecords, mergeReviewLogs, pruneFlushedOutboxItems } from '../sync';
 import { getPracticePrompt } from '../prompts';
 import { getUserProfile, type AuthUser } from '../supabase';
 import { evaluateSwipe } from '../../components/SwipeableCard';
 import { RADICAL_DECK } from '../../data/radicals';
-import {
-  RADICAL_STORAGE_KEY,
-  createDefaultRadicalState,
-  loadPersistedRadicalState,
-  savePersistedRadicalState,
-} from '../radicalSession';
 import type { CardProgress, CharacterCard, ReviewLog, UserSettings } from '../../types';
 
 const CHARACTER_CARDS = charactersData as CharacterCard[];
@@ -352,39 +346,52 @@ describe('Dexie persistence & sync merge', () => {
     }
   });
 
-  it('persists radical flashcard mode and per-mode queue progress cleanly', () => {
-    const store = new Map<string, string>();
-    const memoryStorage = {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        store.set(key, value);
-      },
-    };
+  it('persists radical SRS tables, cap setting, and outbox ops separately from characters', async () => {
+    const testDb = new HeritageMandarinDB(`test-radicals-${Date.now()}-${Math.random()}`);
+    const settings = await ensureDefaultSettings(testDb);
+    expect(settings.radical_daily_new_cap).toBe(5);
 
-    const initial = loadPersistedRadicalState(memoryStorage);
-    expect(initial.deckMode).toBe('top60');
-    expect(initial.sessions.top60.queue.length).toBe(60);
-    expect(initial.sessions.all.queue.length).toBe(RADICAL_DECK.length);
+    const { nextProgress, log } = gradeCard('扌', undefined, 2, new Date());
+    await testDb.radical_progress.put(nextProgress);
+    await testDb.radical_logs.put(log);
+    await enqueueSyncOp('radical_progress', '扌', 'upsert', testDb);
+    await enqueueSyncOp('radical_logs', log.id, 'upsert', testDb);
 
-    const updated = createDefaultRadicalState();
-    updated.deckMode = 'all';
-    updated.sessions.top60 = {
-      queue: initial.sessions.top60.queue.slice(3),
-      gotItCount: 3,
-      passCount: 4,
-    };
-    savePersistedRadicalState(updated, memoryStorage);
+    const savedRad = await testDb.radical_progress.get('扌');
+    const savedLogs = await testDb.radical_logs.toArray();
+    const outbox = await testDb.sync_outbox.toArray();
+    const charLogs = await testDb.review_logs.toArray();
 
-    const reloaded = loadPersistedRadicalState(memoryStorage);
-    expect(reloaded.deckMode).toBe('all');
-    expect(reloaded.sessions.top60.gotItCount).toBe(3);
-    expect(reloaded.sessions.top60.passCount).toBe(4);
-    expect(reloaded.sessions.top60.queue.length).toBe(57);
+    expect(savedRad?.card_id).toBe('扌');
+    expect(savedRad?.reps).toBe(1);
+    expect(savedLogs.length).toBe(1);
+    expect(charLogs.length).toBe(0);
+    expect(outbox.map((o) => o.table_name).sort()).toEqual([
+      'radical_logs',
+      'radical_progress',
+    ]);
 
-    // Falls back gracefully on corrupted JSON
-    memoryStorage.setItem(RADICAL_STORAGE_KEY, '{bad json');
-    const recovered = loadPersistedRadicalState(memoryStorage);
-    expect(recovered.deckMode).toBe('top60');
-    expect(recovered.sessions.top60.queue.length).toBe(60);
+    // Verify character study snapshot / streak ignores radical logs
+    const snapshot = buildStudySnapshot(CHARACTER_CARDS.slice(0, 20), [], charLogs, settings);
+    expect(snapshot.reviewedToday).toBe(false);
+    expect(snapshot.currentStreak).toBe(0);
+
+    // Verify pruneFlushedOutboxItems preserves newer coalesced writes made mid-flight
+    const beforeFlush = await testDb.sync_outbox.get('radical_progress:扌');
+    expect(beforeFlush).toBeDefined();
+    await testDb.sync_outbox.put({
+      ...beforeFlush!,
+      created_at: beforeFlush!.created_at + 100,
+    });
+    await pruneFlushedOutboxItems(
+      [{ key: beforeFlush!.key, created_at: beforeFlush!.created_at }],
+      testDb
+    );
+    expect(await testDb.sync_outbox.get('radical_progress:扌')).toBeDefined();
+    await pruneFlushedOutboxItems(
+      [{ key: beforeFlush!.key, created_at: beforeFlush!.created_at + 100 }],
+      testDb
+    );
+    expect(await testDb.sync_outbox.get('radical_progress:扌')).toBeUndefined();
   });
 });
