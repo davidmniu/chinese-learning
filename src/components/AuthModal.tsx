@@ -11,6 +11,13 @@ import {
 import type { SyncStatus } from '../lib/sync';
 import { UserAvatar } from './UserAvatar';
 
+export interface LocalSyncSummary {
+  reviewedCharacters: number;
+  knownCharacters: number;
+  radicalsTracked: number;
+  currentStreak: number;
+}
+
 interface AuthModalProps {
   open: boolean;
   user: AuthUser | null;
@@ -18,6 +25,7 @@ interface AuthModalProps {
   pendingOutboxCount: number;
   lastSyncedAt: number | null;
   syncError: string | null;
+  localStats?: LocalSyncSummary;
   onClose: () => void;
   onSyncNow: () => void;
 }
@@ -29,6 +37,7 @@ export function AuthModal({
   pendingOutboxCount,
   lastSyncedAt,
   syncError,
+  localStats,
   onClose,
   onSyncNow,
 }: AuthModalProps) {
@@ -197,6 +206,39 @@ export function AuthModal({
           </div>
         ) : (
           <div className="mt-5 space-y-4">
+            {localStats &&
+              (localStats.reviewedCharacters > 0 ||
+                localStats.knownCharacters > 0 ||
+                localStats.radicalsTracked > 0) && (
+                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs text-stone-700">
+                  <p className="font-semibold text-stone-900">
+                    Your local progress is ready to back up
+                  </p>
+                  <p className="mt-1 leading-relaxed text-stone-600">
+                    Saved only in this browser:{' '}
+                    <strong className="text-stone-900">
+                      {[
+                        localStats.reviewedCharacters > 0 &&
+                          `${localStats.reviewedCharacters} reviewed ${
+                            localStats.reviewedCharacters === 1 ? 'character' : 'characters'
+                          }`,
+                        localStats.knownCharacters > 0 &&
+                          `${localStats.knownCharacters} known`,
+                        localStats.radicalsTracked > 0 &&
+                          `${localStats.radicalsTracked} ${
+                            localStats.radicalsTracked === 1 ? 'radical' : 'radicals'
+                          }`,
+                        localStats.currentStreak > 0 &&
+                          `${localStats.currentStreak}d streak`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </strong>
+                    . Signing in merges everything automatically—nothing will be overwritten.
+                  </p>
+                </div>
+              )}
+
             <button
               type="button"
               onClick={() => void handleGoogleSignIn()}

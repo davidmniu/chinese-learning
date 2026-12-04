@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, BookOpen, CloudOff, Flame, Layers, Sparkles, User as UserIcon } from 'lucide-react';
+import { BarChart3, BookOpen, Cloud, CloudOff, Flame, Layers, Sparkles, User as UserIcon, X } from 'lucide-react';
 import { db, enqueueSyncOp, ensureDefaultSettings, getStartOfLocalDay } from './lib/db';
 import { buildStudySnapshot, formatShareSummary } from './lib/queue';
 import { createInitialProgress, gradeCard, previewRatings } from './lib/scheduler';
-import { getUserProfile, isSupabaseConfigured, supabase, type AuthUser } from './lib/supabase';
+import { getUserProfile, isSupabaseConfigured, signInWithGoogle, supabase, type AuthUser } from './lib/supabase';
 import { flushSyncOutbox, hydrateAndSyncWithCloud, type SyncStatus } from './lib/sync';
 import type { CardProgress, CharacterCard, UserSettings } from './types';
 import { StudyCard } from './components/StudyCard';
@@ -41,6 +41,13 @@ export function App() {
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncNudgeDismissed, setSyncNudgeDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem('1point5acres-sync-nudge-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const syncingRef = useRef(false);
   const pendingSyncRef = useRef(false);
   const settingsWriteChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -515,37 +522,71 @@ export function App() {
     setNowMs(Date.now());
   }, [user]);
 
-  const streakBadge = user ? (
-    <button
-      type="button"
-      onClick={() => setTab('dashboard')}
-      title={
-        snapshot.reviewedToday
-          ? `${snapshot.currentStreak}-day streak (reviewed today · best ${snapshot.longestStreak}d)`
-          : snapshot.currentStreak > 0
-            ? `${snapshot.currentStreak}-day streak — review a card today to keep it going`
-            : 'Start a daily study streak today'
-      }
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
-        snapshot.reviewedToday
-          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-          : snapshot.currentStreak > 0
-            ? 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-            : 'border-stone-200 bg-white text-stone-400 hover:bg-stone-50'
-      }`}
-    >
-      <Flame
-        className={`h-3.5 w-3.5 ${
+  const handleDismissSyncNudge = useCallback(() => {
+    setSyncNudgeDismissed(true);
+    try {
+      window.localStorage.setItem('1point5acres-sync-nudge-dismissed', '1');
+    } catch {
+      // Ignore storage write errors
+    }
+  }, []);
+
+  const handleDirectGoogleSignIn = useCallback(() => {
+    void signInWithGoogle().catch(() => {
+      setAuthModalOpen(true);
+    });
+  }, []);
+
+  const localStats = useMemo(
+    () => ({
+      reviewedCharacters: snapshot.learningCount + snapshot.maturedCount,
+      knownCharacters: snapshot.knownCount,
+      radicalsTracked: radicalProgressList.filter((p) => p.status !== 'new').length,
+      currentStreak: snapshot.currentStreak,
+    }),
+    [snapshot.learningCount, snapshot.maturedCount, snapshot.knownCount, snapshot.currentStreak, radicalProgressList]
+  );
+
+  const showStudySyncNudge =
+    !user &&
+    isSupabaseConfigured() &&
+    !syncNudgeDismissed &&
+    (snapshot.completedToday >= 5 || snapshot.seenTotal >= 5);
+
+  const streakBadge =
+    user || snapshot.currentStreak > 0 ? (
+      <button
+        type="button"
+        onClick={() => setTab('dashboard')}
+        title={
+          user
+            ? snapshot.reviewedToday
+              ? `${snapshot.currentStreak}-day streak (reviewed today · best ${snapshot.longestStreak}d)`
+              : snapshot.currentStreak > 0
+                ? `${snapshot.currentStreak}-day streak — review a card today to keep it going`
+                : 'Start a daily study streak today'
+            : `${snapshot.currentStreak}-day streak saved on this browser only — sign in to protect it`
+        }
+        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition ${
           snapshot.reviewedToday
-            ? 'fill-amber-500 text-amber-500'
+            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
             : snapshot.currentStreak > 0
-              ? 'text-amber-500'
-              : 'text-stone-400'
+              ? 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+              : 'border-stone-200 bg-white text-stone-400 hover:bg-stone-50'
         }`}
-      />
-      <span>{snapshot.currentStreak}d</span>
-    </button>
-  ) : null;
+      >
+        <Flame
+          className={`h-3.5 w-3.5 ${
+            snapshot.reviewedToday
+              ? 'fill-amber-500 text-amber-500'
+              : snapshot.currentStreak > 0
+                ? 'text-amber-500'
+                : 'text-stone-400'
+          }`}
+        />
+        <span>{snapshot.currentStreak}d</span>
+      </button>
+    ) : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-stone-50 text-stone-900">
@@ -761,7 +802,52 @@ export function App() {
                   onGrade={(r) => void handleGrade(r)}
                   onMarkKnown={(card) => void handleMarkKnown(card)}
                   onOpenDashboard={() => setTab('dashboard')}
+                  showDoneSyncPrompt={!user && isSupabaseConfigured() && snapshot.completedToday > 0}
+                  onGoogleSignIn={handleDirectGoogleSignIn}
+                  onOpenAuthModal={() => setAuthModalOpen(true)}
                 />
+
+                {activeItem && showStudySyncNudge && (
+                  <div className="mx-auto mt-5 flex max-w-xl items-start justify-between gap-3 rounded-2xl border border-amber-200/80 bg-white p-4 shadow-xs">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                        <Cloud className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-stone-900">
+                          Save your progress across devices
+                        </p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-stone-600">
+                          You have {snapshot.seenTotal} {snapshot.seenTotal === 1 ? 'character' : 'characters'} saved on this browser. Sign in to sync with your phone—your local cards merge automatically.
+                        </p>
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleDirectGoogleSignIn}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-stone-800"
+                          >
+                            Continue with Google
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAuthModalOpen(true)}
+                            className="rounded-xl px-2 py-1.5 text-xs font-medium text-stone-600 transition hover:text-stone-900"
+                          >
+                            More options
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDismissSyncNudge}
+                      aria-label="Dismiss sign-in prompt"
+                      className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </>
             )}
 
@@ -848,6 +934,7 @@ export function App() {
         pendingOutboxCount={pendingOutboxCount}
         lastSyncedAt={lastSyncedAt}
         syncError={syncError}
+        localStats={localStats}
         onClose={() => setAuthModalOpen(false)}
         onSyncNow={() => void runCloudSync(user, true)}
       />
