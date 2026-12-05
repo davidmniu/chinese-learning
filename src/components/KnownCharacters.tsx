@@ -109,8 +109,10 @@ export function KnownCharacters({
   const filtered = useMemo(() => {
     const q = trimmedQuery.toLowerCase();
     const qNorm = stripToneMarks(q);
-    const hasHanzi = HAS_HANZI_RE.test(trimmedQuery);
-    const isSingleHanzi = hasHanzi && Array.from(trimmedQuery).length === 1;
+    const hanziChars = new Set(
+      Array.from(trimmedQuery).filter((ch) => HAS_HANZI_RE.test(ch))
+    );
+    const hasHanzi = hanziChars.size > 0;
 
     return rankedCards.filter((card) => {
       const p = progressMap.get(card.id);
@@ -123,15 +125,8 @@ export function KnownCharacters({
       if (browseFilter === 'new' && !isNew) return false;
 
       if (!q) return true;
-      if (isSingleHanzi) {
-        return card.char === trimmedQuery;
-      }
       if (hasHanzi) {
-        return (
-          card.char.includes(trimmedQuery) ||
-          card.primary_word.hanzi.includes(trimmedQuery) ||
-          card.word_bank.some((w) => w.hanzi.includes(trimmedQuery))
-        );
+        return hanziChars.has(card.char);
       }
       return (
         card.pinyin.some(
